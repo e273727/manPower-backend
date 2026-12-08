@@ -1,0 +1,14 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.conflict = exports.notFound = exports.forbidden = exports.unauthorized = exports.badRequest = void 0;
+const AppError_1 = require("./AppError");
+const badRequest = (message, details) => new AppError_1.AppError(400, message, details);
+exports.badRequest = badRequest;
+const unauthorized = (message = 'Authentication required.') => new AppError_1.AppError(401, message);
+exports.unauthorized = unauthorized;
+const forbidden = (message = 'You do not have permission to perform this action.') => new AppError_1.AppError(403, message);
+exports.forbidden = forbidden;
+const notFound = (message = 'Requested record was not found.') => new AppError_1.AppError(404, message);
+exports.notFound = notFound;
+const conflict = (message, details) => new AppError_1.AppError(409, message, details);
+exports.conflict = conflict;

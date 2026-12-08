@@ -1,0 +1,65 @@
+import { Prisma } from '@prisma/client';
+import { prisma } from '../../lib/prisma';
+
+export const allocationInclude = {
+  employee: {
+    select: {
+      employee_id: true,
+      employee_code: true,
+      employee_name: true,
+      employee_email: true,
+      designation: { select: { designation_id: true, designation_name: true } },
+    },
+  },
+  project: {
+    select: {
+      project_id: true,
+      project_code: true,
+      project_name: true,
+      project_manager_id: true,
+      project_starting_date: true,
+      project_ending_date: true,
+      activity_status: true,
+      is_active: true,
+    },
+  },
+  requisition: {
+    select: {
+      requisition_id: true,
+      requisition_type: true,
+      requisition_status: true,
+      headcount: true,
+      designation: { select: { designation_id: true, designation_name: true } },
+      skill: { select: { skill_id: true, skill_name: true } },
+    },
+  },
+  allocatedByUser: {
+    select: {
+      user_id: true,
+      username: true,
+      employee: { select: { employee_name: true, employee_code: true } },
+    },
+  },
+} satisfies Prisma.ProjectAllocationInclude;
+
+export const allocationsRepository = {
+  findMany(where: Prisma.ProjectAllocationWhereInput, skip: number, take: number) {
+    return Promise.all([
+      prisma.projectAllocation.findMany({
+        where,
+        include: allocationInclude,
+        orderBy: [{ allocation_start_date: 'desc' }, { allocation_id: 'desc' }],
+        skip,
+        take,
+      }),
+      prisma.projectAllocation.count({ where }),
+    ]);
+  },
+
+  findById(allocationId: number) {
+    return prisma.projectAllocation.findUnique({
+      where: { allocation_id: allocationId },
+      include: allocationInclude,
+    });
+  },
+};

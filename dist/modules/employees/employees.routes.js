@@ -1,0 +1,21 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const auth_1 = require("../../middleware/auth");
+const validate_1 = require("../../middleware/validate");
+const employees_controller_1 = require("./employees.controller");
+const employees_schema_1 = require("./employees.schema");
+const router = (0, express_1.Router)();
+router.use(auth_1.requireAuth);
+// Read-only dropdown options needed by HR Manager & Project Manager when assigning project managers
+router.get('/options', (0, auth_1.requireRole)('HR Manager', 'Project Manager'), employees_controller_1.listEmployeeOptionsHandler);
+router.get('/approvers', (0, auth_1.requireRole)('HR Manager'), employees_controller_1.listApproverUsersHandler);
+router.get('/', (0, auth_1.requireRole)('HR Manager'), (0, validate_1.validateQuery)(employees_schema_1.listEmployeesQuerySchema), employees_controller_1.listEmployeesHandler);
+router.get('/:id', (0, auth_1.requireRole)('HR Manager'), employees_controller_1.getEmployeeHandler);
+router.post('/', (0, auth_1.requireRole)('HR Manager'), (0, validate_1.validateBody)(employees_schema_1.createEmployeeSchema), employees_controller_1.createEmployeeHandler);
+router.put('/:id', (0, auth_1.requireRole)('HR Manager'), (0, validate_1.validateBody)(employees_schema_1.updateEmployeeSchema), employees_controller_1.updateEmployeeHandler);
+router.patch('/:id/exit', (0, auth_1.requireRole)('HR Manager'), (0, validate_1.validateBody)(employees_schema_1.exitOrDeactivateEmployeeSchema), employees_controller_1.exitEmployeeHandler);
+router.post('/:id/skills', (0, auth_1.requireRole)('HR Manager'), (0, validate_1.validateBody)(employees_schema_1.upsertEmployeeSkillSchema), employees_controller_1.upsertEmployeeSkillHandler);
+router.patch('/:id/skills/:skillId/status', (0, auth_1.requireRole)('HR Manager'), (0, validate_1.validateBody)(employees_schema_1.toggleEmployeeSkillSchema), employees_controller_1.toggleEmployeeSkillStatusHandler);
+router.post('/:id/transfers', (0, auth_1.requireRole)('HR Manager'), (0, validate_1.validateBody)(employees_schema_1.createTransferSchema), employees_controller_1.createTransferHandler);
+exports.default = router;

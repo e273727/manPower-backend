@@ -1,0 +1,16 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const constants_1 = require("../config/constants");
+const authenticate_1 = require("../middleware/authenticate");
+const authorize_1 = require("../middleware/authorize");
+const validate_1 = require("../middleware/validate");
+const masters_controller_1 = require("../modules/masters/masters.controller");
+const masters_schema_1 = require("../modules/masters/masters.schema");
+const router = (0, express_1.Router)();
+router.use(authenticate_1.authenticate);
+router.get('/:type', (0, validate_1.validateQuery)(masters_schema_1.listMastersQuerySchema), masters_controller_1.listMastersHandler);
+router.post('/:type', (0, authorize_1.authorize)(constants_1.ROLES.SUPER_ADMIN, constants_1.ROLES.HR_MANAGER), masters_controller_1.createMasterHandler);
+router.put('/:type/:id', (0, authorize_1.authorize)(constants_1.ROLES.SUPER_ADMIN, constants_1.ROLES.HR_MANAGER), masters_controller_1.updateMasterHandler);
+router.patch('/:type/:id/status', (0, authorize_1.authorize)(constants_1.ROLES.SUPER_ADMIN, constants_1.ROLES.HR_MANAGER), masters_controller_1.toggleMasterStatusHandler);
+exports.default = router;

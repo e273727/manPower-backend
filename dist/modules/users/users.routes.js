@@ -1,0 +1,15 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const auth_1 = require("../../middleware/auth");
+const validate_1 = require("../../middleware/validate");
+const users_controller_1 = require("./users.controller");
+const users_schema_1 = require("./users.schema");
+const router = (0, express_1.Router)();
+router.use(auth_1.requireAuth, (0, auth_1.requireRole)('Super Admin'));
+router.get('/', (0, validate_1.validateQuery)(users_schema_1.listUsersQuerySchema), users_controller_1.listUsersHandler);
+router.get('/unlinked-employees', users_controller_1.listUnlinkedEmployeesHandler);
+router.post('/', (0, validate_1.validateBody)(users_schema_1.createUserSchema), users_controller_1.createUserHandler);
+router.patch('/:id/role', (0, validate_1.validateBody)(users_schema_1.updateUserRoleSchema), users_controller_1.updateUserRoleHandler);
+router.patch('/:id/status', (0, validate_1.validateBody)(users_schema_1.updateUserStatusSchema), users_controller_1.updateUserStatusHandler);
+exports.default = router;
