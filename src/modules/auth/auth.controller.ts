@@ -9,7 +9,7 @@ export async function loginHandler(req: Request, res: Response, next: NextFuncti
 
     res.cookie(env.COOKIE_NAME, token, {
       httpOnly: true,
-      sameSite: 'lax',
+      sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
       secure: env.NODE_ENV === 'production',
       path: '/',
       maxAge: 8 * 60 * 60 * 1000,
@@ -24,7 +24,7 @@ export async function loginHandler(req: Request, res: Response, next: NextFuncti
 export function logoutHandler(_req: Request, res: Response): void {
   res.clearCookie(env.COOKIE_NAME, {
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
     secure: env.NODE_ENV === 'production',
     path: '/',
   });
