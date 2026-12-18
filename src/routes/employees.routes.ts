@@ -5,10 +5,9 @@ import { authorize } from '../middleware/authorize';
 import { validateBody, validateQuery } from '../middleware/validate';
 import {
   createEmployeeHandler,
-  createTransferHandler,
   exitEmployeeHandler,
+  extendContractHandler,
   getEmployeeHandler,
-  listApproverUsersHandler,
   listEmployeeOptionsHandler,
   listEmployeesHandler,
   toggleEmployeeActiveHandler,
@@ -18,8 +17,9 @@ import {
 } from '../modules/employees/employees.controller';
 import {
   createEmployeeSchema,
-  createTransferSchema,
   exitOrDeactivateEmployeeSchema,
+  extendContractSchema,
+  listEmployeeOptionsQuerySchema,
   listEmployeesQuerySchema,
   toggleEmployeeActiveSchema,
   toggleEmployeeSkillSchema,
@@ -31,9 +31,12 @@ const router = Router();
 
 router.use(authenticate);
 
-router.get('/options', authorize(ROLES.HR_MANAGER, ROLES.PROJECT_MANAGER), listEmployeeOptionsHandler);
-router.get('/approvers', authorize(ROLES.HR_MANAGER), listApproverUsersHandler);
-
+router.get(
+  '/options',
+  authorize(ROLES.HR_MANAGER, ROLES.PROJECT_MANAGER),
+  validateQuery(listEmployeeOptionsQuerySchema),
+  listEmployeeOptionsHandler,
+);
 router.get('/', authorize(ROLES.HR_MANAGER), validateQuery(listEmployeesQuerySchema), listEmployeesHandler);
 router.get('/:id', authorize(ROLES.HR_MANAGER), getEmployeeHandler);
 router.post('/', authorize(ROLES.HR_MANAGER), validateBody(createEmployeeSchema), createEmployeeHandler);
@@ -63,10 +66,10 @@ router.patch(
   toggleEmployeeSkillStatusHandler,
 );
 router.post(
-  '/:id/transfers',
+  '/:id/contract-extensions',
   authorize(ROLES.HR_MANAGER),
-  validateBody(createTransferSchema),
-  createTransferHandler,
+  validateBody(extendContractSchema),
+  extendContractHandler,
 );
 
 export default router;

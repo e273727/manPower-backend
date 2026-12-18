@@ -6,7 +6,6 @@ import { normalizePagination } from '../../lib/pagination';
 import { prisma } from '../../lib/prisma';
 import { AuthUser } from '../../types/express';
 import { isReservedSysAdminDesignation } from '../masters/masters.service';
-import { recomputeRequisitionFulfilmentInTx } from '../requisitions/requisitions.service';
 import { allocationInclude, allocationsRepository } from './allocations.repository';
 import {
   CreateAllocationInput,
@@ -75,6 +74,8 @@ export async function listEligibleEmployees(query: EligibleEmployeesQuery) {
       employee_id: true,
       employee_code: true,
       employee_name: true,
+      employee_joining_date: true,
+      contract_end_date: true,
       designation: { select: { designation_id: true, designation_name: true } },
       skills: {
         where: { is_active: true },
@@ -120,6 +121,8 @@ export async function listEligibleEmployees(query: EligibleEmployeesQuery) {
       employee_id: emp.employee_id,
       employee_code: emp.employee_code,
       employee_name: emp.employee_name,
+      employee_joining_date: emp.employee_joining_date,
+      contract_end_date: emp.contract_end_date,
       designation: emp.designation,
       matched_skill: matched
         ? {
@@ -167,7 +170,6 @@ export async function listAllocations(query: ListAllocationsQuery, user: AuthUse
 
   if (query.project_id !== undefined) where.project_id = query.project_id;
   if (query.employee_id !== undefined) where.employee_id = query.employee_id;
-  if (query.requisition_id !== undefined) where.requisition_id = query.requisition_id;
   if (query.allocation_status !== undefined) where.allocation_status = query.allocation_status;
   if (query.is_active !== undefined) where.is_active = query.is_active;
 
@@ -203,13 +205,7 @@ export async function createAllocation(
   user: AuthUser,
   ipAddress?: string,
 ) {
-  const [requisition, project, employee] = await Promise.all([
-    prisma.manpowerRequisition.findUnique({
-      where: { requisition_id: input.requisition_id },
-      include: {
-        _count: { select: { allocations: { where: { is_active: true } } } },
-      },
-    }),
+  const [project, employee] = await Promise.all([
     prisma.projectMaster.findUnique({ where: { project_id: input.project_id } }),
     prisma.employeeMaster.findUnique({
       where: { employee_id: input.employee_id },
@@ -217,24 +213,16 @@ export async function createAllocation(
     }),
   ]);
 
-  if (!requisition || !requisition.is_active) {
-    throw badRequest('Selected requisition must exist and be active.');
-  }
-
-  if (requisition.requisition_status !== 'APPROVED' && requisition.requisition_status !== 'PARTIALLY_FULFILLED') {
-    throw badRequest('Requisition must be APPROVED or PARTIALLY_FULFILLED before creating an allocation.');
-  }
-
-  if (requisition.project_id !== input.project_id) {
-    throw badRequest('Allocation project does not match the selected requisition.');
-  }
-
-  if (requisition._count.allocations >= requisition.headcount) {
-    throw badRequest('Requisition headcount is already completely fulfilled.');
-  }
-
   if (!project || !project.is_active) {
     throw badRequest('Selected project must exist and be active.');
+  }
+
+  if (project.activity_status !== 'PLANNED' && project.activity_status !== 'ACTIVE') {
+    throw badRequest('Employees can only be allocated to PLANNED or ACTIVE projects.');
+  }
+
+  if (!project.project_manager_id) {
+    throw badRequest('Assign a Project Incharge to this project before allocating employees.');
   }
 
   if (
@@ -262,7 +250,7 @@ export async function createAllocation(
       data: {
         employee_id: input.employee_id,
         project_id: input.project_id,
-        requisition_id: input.requisition_id,
+        requisition_id: null,
         project_role: input.project_role,
         remuneration:
           input.remuneration !== null && input.remuneration !== undefined
@@ -288,7 +276,6 @@ export async function createAllocation(
         allocation_id: created.allocation_id,
         employee_id: created.employee_id,
         project_id: created.project_id,
-        requisition_id: created.requisition_id,
         project_role: created.project_role,
         remuneration: created.remuneration !== null ? String(created.remuneration) : null,
         allocation_status: created.allocation_status,
@@ -299,12 +286,7 @@ export async function createAllocation(
       ipAddress,
     });
 
-    await recomputeRequisitionFulfilmentInTx(tx, input.requisition_id, user.user_id, ipAddress);
-
-    return tx.projectAllocation.findUniqueOrThrow({
-      where: { allocation_id: created.allocation_id },
-      include: allocationInclude,
-    });
+    return created;
   });
 }
 
@@ -464,13 +446,6 @@ export async function toggleAllocationActive(
       ipAddress,
     });
 
-    if (existing.requisition_id) {
-      await recomputeRequisitionFulfilmentInTx(tx, existing.requisition_id, user.user_id, ipAddress);
-    }
-
-    return tx.projectAllocation.findUniqueOrThrow({
-      where: { allocation_id: allocationId },
-      include: allocationInclude,
-    });
+    return updated;
   });
 }

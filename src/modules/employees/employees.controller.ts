@@ -2,20 +2,20 @@ import { NextFunction, Request, Response } from 'express';
 import { badRequest } from '../../errors/httpErrors';
 import {
   CreateEmployeeInput,
-  CreateTransferInput,
   ExitEmployeeInput,
+  ExtendContractInput,
+  ListEmployeeOptionsQuery,
   ListEmployeesQuery,
   UpdateEmployeeInput,
   UpsertEmployeeSkillInput,
 } from './employees.schema';
 import {
   createEmployee,
+  extendEmployeeContract,
   getEmployeeById,
-  listApproverUsers,
   listEmployeeOptions,
   listEmployees,
   processEmployeeExit,
-  recordEmployeeTransfer,
   toggleEmployeeActive,
   toggleEmployeeSkillStatus,
   updateEmployee,
@@ -42,16 +42,10 @@ export async function listEmployeesHandler(req: Request, res: Response, next: Ne
 
 export async function listEmployeeOptionsHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const items = await listEmployeeOptions(req.user!.role_name);
-    res.json({ items });
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function listApproverUsersHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
-  try {
-    const items = await listApproverUsers(req.user!.role_name);
+    const items = await listEmployeeOptions(
+      req.user!.role_name,
+      req.query as unknown as ListEmployeeOptionsQuery,
+    );
     res.json({ items });
   } catch (err) {
     next(err);
@@ -166,17 +160,17 @@ export async function toggleEmployeeSkillStatusHandler(req: Request, res: Respon
   }
 }
 
-export async function createTransferHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
+export async function extendContractHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const id = parseId(req.params.id, 'employee ID');
-    const transfer = await recordEmployeeTransfer(
+    const extension = await extendEmployeeContract(
       id,
-      req.body as CreateTransferInput,
+      req.body as ExtendContractInput,
       req.user!.user_id,
       req.user!.role_name,
       req.clientIp,
     );
-    res.status(201).json({ transfer });
+    res.status(201).json({ extension });
   } catch (err) {
     next(err);
   }

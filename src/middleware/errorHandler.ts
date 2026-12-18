@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { NextFunction, Request, Response } from 'express';
+import multer from 'multer';
 import { ZodError } from 'zod';
 import { AppError } from '../errors/AppError';
 import { logger } from '../lib/logger';
@@ -21,6 +22,19 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     return;
   }
 
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      res.status(400).json({
+        error: 'Document exceeds maximum allowed size of 3 MB.',
+      });
+      return;
+    }
+    res.status(400).json({
+      error: err.message || 'Invalid file upload request.',
+    });
+    return;
+  }
+
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     if (err.code === 'P2002') {
       res.status(409).json({
@@ -38,6 +52,13 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     if (err.code === 'P2025') {
       res.status(404).json({
         error: 'Requested record was not found.',
+      });
+      return;
+    }
+    if (err.code === 'P2021' || err.code === 'P2022') {
+      logger.error('Database schema mismatch', { requestId: req.requestId, code: err.code, meta: err.meta });
+      res.status(500).json({
+        error: 'Database schema is out of date. Run database migrations (prisma migrate deploy).',
       });
       return;
     }

@@ -1,10 +1,10 @@
 import { Prisma } from '@prisma/client';
+import { PROJECT_INCHARGE_DESIGNATION_NAMES, ROLES } from '../../config/constants';
 import { badRequest, conflict, forbidden, notFound } from '../../errors/httpErrors';
 import { writeAuditLog } from '../../lib/audit';
 import { normalizePagination } from '../../lib/pagination';
 import { prisma } from '../../lib/prisma';
 import { AuthUser } from '../../types/express';
-import { createRequisitionInTx } from '../requisitions/requisitions.service';
 import { projectInclude, projectsRepository } from './projects.repository';
 import { CreateProjectInput, ListProjectsQuery, UpdateProjectInput } from './projects.schema';
 
@@ -19,6 +19,39 @@ function validateProjectDates(startStr: string, endStr: string | null | undefine
     if (end <= start) {
       throw badRequest( 'Project ending date must be strictly after starting date.');
     }
+  }
+}
+
+function deriveInitialProjectStatus(startingDateStr: string): 'PLANNED' | 'ACTIVE' {
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  return toDateOnly(startingDateStr) > today ? 'PLANNED' : 'ACTIVE';
+}
+
+async function assertEligibleProjectIncharge(managerId: number): Promise<void> {
+  const manager = await prisma.employeeMaster.findUnique({
+    where: { employee_id: managerId },
+    select: {
+      is_active: true,
+      employee_activity_status: true,
+      designation: { select: { designation_name: true } },
+      userAccount: { select: { role: { select: { role_name: true } } } },
+    },
+  });
+
+  const normalizedDesig = manager?.designation.designation_name.trim().toLowerCase() ?? '';
+  const hasAllowedDesignation = PROJECT_INCHARGE_DESIGNATION_NAMES.some(
+    (name) => name.toLowerCase() === normalizedDesig,
+  );
+  const hasPmRole = manager?.userAccount?.role.role_name === ROLES.PROJECT_MANAGER;
+
+  if (
+    !manager ||
+    !manager.is_active ||
+    manager.employee_activity_status !== 'ACTIVE' ||
+    (!hasAllowedDesignation && !hasPmRole)
+  ) {
+    throw badRequest('Selected Project Incharge must be an active Project Manager / Project Incharge.');
   }
 }
 
@@ -70,22 +103,24 @@ export async function getProjectById(projectId: number, user: AuthUser) {
 }
 
 export async function createProject(input: CreateProjectInput, user: AuthUser, ipAddress?: string) {
+  if (user.role_name !== 'HR Manager') {
+    throw forbidden('Only HR Manager can create projects.');
+  }
   validateProjectDates(input.project_starting_date, input.project_ending_date);
 
-  const managerId =
-    user.role_name === 'Project Manager' ? user.employee_id : input.project_manager_id;
+  const managerId = input.project_manager_id;
 
-  const [dupCode, dupName, manager] = await Promise.all([
+  const [dupCode, dupName] = await Promise.all([
     prisma.projectMaster.findFirst({ where: { project_code: { equals: input.project_code, mode: 'insensitive' } } }),
     prisma.projectMaster.findFirst({ where: { project_name: { equals: input.project_name, mode: 'insensitive' } } }),
-    prisma.employeeMaster.findUnique({ where: { employee_id: managerId } }),
   ]);
 
   if (dupCode) throw conflict( 'Project code already exists.');
   if (dupName) throw conflict( 'Project name already exists.');
-  if (!manager || !manager.is_active || manager.employee_activity_status !== 'ACTIVE') {
-    throw badRequest( 'Selected project manager must be an active employee.');
-  }
+  await assertEligibleProjectIncharge(managerId);
+
+  const initialStatus =
+    input.activity_status ?? deriveInitialProjectStatus(input.project_starting_date);
 
   return prisma.$transaction(async (tx) => {
     const created = await tx.projectMaster.create({
@@ -100,7 +135,7 @@ export async function createProject(input: CreateProjectInput, user: AuthUser, i
             : null,
         project_starting_date: toDateOnly(input.project_starting_date),
         project_ending_date: input.project_ending_date ? toDateOnly(input.project_ending_date) : null,
-        activity_status: input.activity_status,
+        activity_status: initialStatus,
         project_manager_id: managerId,
         is_active: true,
         created_by: user.user_id,
@@ -127,24 +162,7 @@ export async function createProject(input: CreateProjectInput, user: AuthUser, i
       ipAddress,
     });
 
-    const requisitions = [];
-    for (const item of input.manpower ?? []) {
-      const req = await createRequisitionInTx(
-        tx,
-        {
-          ...item,
-          project_id: created.project_id,
-        },
-        user,
-        ipAddress,
-      );
-      requisitions.push(req);
-    }
-
-    return {
-      ...created,
-      requisitions,
-    };
+    return created;
   });
 }
 
@@ -154,33 +172,28 @@ export async function updateProject(
   user: AuthUser,
   ipAddress?: string,
 ) {
+  if (user.role_name !== 'HR Manager') {
+    throw forbidden('Only HR Manager can edit projects.');
+  }
   validateProjectDates(input.project_starting_date, input.project_ending_date);
 
   const existing = await prisma.projectMaster.findUnique({ where: { project_id: projectId } });
   if (!existing) throw notFound( 'Project not found.');
 
-  if (user.role_name === 'Project Manager' && existing.project_manager_id !== user.employee_id) {
-    throw forbidden( 'You can only edit projects assigned to you.');
-  }
+  const managerId = input.project_manager_id;
 
-  const managerId =
-    user.role_name === 'Project Manager' ? existing.project_manager_id : input.project_manager_id;
-
-  const [dupCode, dupName, manager] = await Promise.all([
+  const [dupCode, dupName] = await Promise.all([
     prisma.projectMaster.findFirst({
       where: { project_id: { not: projectId }, project_code: { equals: input.project_code, mode: 'insensitive' } },
     }),
     prisma.projectMaster.findFirst({
       where: { project_id: { not: projectId }, project_name: { equals: input.project_name, mode: 'insensitive' } },
     }),
-    prisma.employeeMaster.findUnique({ where: { employee_id: managerId } }),
   ]);
 
   if (dupCode) throw conflict( 'Project code already exists.');
   if (dupName) throw conflict( 'Project name already exists.');
-  if (!manager || !manager.is_active || manager.employee_activity_status !== 'ACTIVE') {
-    throw badRequest( 'Selected project manager must be an active employee.');
-  }
+  await assertEligibleProjectIncharge(managerId);
 
   return prisma.$transaction(async (tx) => {
     const updated = await tx.projectMaster.update({
@@ -223,6 +236,47 @@ export async function updateProject(
         project_starting_date: updated.project_starting_date,
         project_ending_date: updated.project_ending_date,
       },
+      changedBy: user.user_id,
+      ipAddress,
+    });
+
+    return updated;
+  });
+}
+
+export async function assignProjectManager(
+  projectId: number,
+  projectManagerId: number,
+  user: AuthUser,
+  ipAddress?: string,
+) {
+  if (user.role_name !== 'HR Manager') {
+    throw forbidden('Only HR Manager can assign a Project Incharge.');
+  }
+
+  const existing = await prisma.projectMaster.findUnique({ where: { project_id: projectId } });
+
+  if (!existing || !existing.is_active) {
+    throw notFound('Active project not found.');
+  }
+  await assertEligibleProjectIncharge(projectManagerId);
+
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.projectMaster.update({
+      where: { project_id: projectId },
+      data: {
+        project_manager_id: projectManagerId,
+        updated_by: user.user_id,
+      },
+      include: projectInclude,
+    });
+
+    await writeAuditLog(tx, {
+      tableName: 'project_master',
+      recordId: projectId,
+      actionType: 'UPDATE',
+      oldValues: { project_manager_id: existing.project_manager_id },
+      newValues: { project_manager_id: updated.project_manager_id },
       changedBy: user.user_id,
       ipAddress,
     });

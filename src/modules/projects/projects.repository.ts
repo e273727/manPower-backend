@@ -11,6 +11,20 @@ export const projectInclude = {
       designation: { select: { designation_name: true } },
     },
   },
+  ownerUnit: {
+    select: {
+      unit_id: true,
+      unit_name: true,
+      department: { select: { department_id: true, department_name: true } },
+    },
+  },
+  _count: {
+    select: {
+      documents: {
+        where: { is_active: true },
+      },
+    },
+  },
 } satisfies Prisma.ProjectMasterInclude;
 
 export const projectsRepository = {

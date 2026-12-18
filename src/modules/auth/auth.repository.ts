@@ -10,8 +10,21 @@ export const authRepository = {
         ],
       },
       include: {
-        role: true,
-        employee: true,
+        role: {
+          select: {
+            role_id: true,
+            role_name: true,
+            is_active: true,
+          },
+        },
+        employee: {
+          select: {
+            employee_id: true,
+            employee_name: true,
+            employee_email: true,
+            is_active: true,
+          },
+        },
       },
     });
   },

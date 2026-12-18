@@ -23,8 +23,21 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     const user = await prisma.userManager.findUnique({
       where: { user_id: Number(decoded.sub) },
       include: {
-        role: true,
-        employee: true,
+        role: {
+          select: {
+            role_id: true,
+            role_name: true,
+            is_active: true,
+          },
+        },
+        employee: {
+          select: {
+            employee_id: true,
+            employee_name: true,
+            employee_email: true,
+            is_active: true,
+          },
+        },
       },
     });
 

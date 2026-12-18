@@ -3,6 +3,7 @@ import { badRequest, forbidden } from '../../errors/httpErrors';
 import {
   createDepartmentSchema,
   createDesignationSchema,
+  createEducationSchema,
   createRoleSchema,
   createSkillSchema,
   createUnitSchema,
@@ -31,6 +32,8 @@ function getBodySchema(type: MasterType) {
       return createDesignationSchema;
     case 'skills':
       return createSkillSchema;
+    case 'educations':
+      return createEducationSchema;
     case 'roles':
       return createRoleSchema;
   }

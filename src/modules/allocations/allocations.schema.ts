@@ -10,7 +10,6 @@ export const listAllocationsQuerySchema = z.object({
   search: z.string().trim().optional(),
   project_id: z.coerce.number().int().positive().optional(),
   employee_id: z.coerce.number().int().positive().optional(),
-  requisition_id: z.coerce.number().int().positive().optional(),
   allocation_status: z.enum(ALLOCATION_STATUSES).optional(),
   is_active: z
     .enum(['true', 'false'])
@@ -29,7 +28,6 @@ export const eligibleEmployeesQuerySchema = z.object({
 });
 
 export const createAllocationSchema = z.object({
-  requisition_id: z.coerce.number().int().positive('Approved requisition is required.'),
   project_id: z.coerce.number().int().positive('Project is required.'),
   employee_id: z.coerce.number().int().positive('Employee is required.'),
   project_role: z.string().trim().min(1, 'Project role is required.').max(100),

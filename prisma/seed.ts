@@ -120,6 +120,46 @@ async function main() {
     }
   }
 
+  // 5b. Standardized education qualifications
+  const educationNames = [
+    '10th',
+    '12th / Higher Secondary',
+    'ITI / Vocational',
+    'Diploma',
+    'B.A.',
+    'B.Sc.',
+    'B.Com.',
+    'BBA',
+    'B.Tech / B.E.',
+    'MBBS',
+    'B.Sc. Nursing',
+    'GNM / ANM',
+    'M.A.',
+    'M.Sc.',
+    'M.Com.',
+    'MBA',
+    'M.Tech',
+    'MD / MS',
+    'Ph.D.',
+    'Post-Doctoral',
+    'Other',
+  ];
+  const educationsByName: Record<string, number> = {};
+
+  for (const name of educationNames) {
+    const existing = await prisma.educationMaster.findFirst({
+      where: { education_name: { equals: name, mode: 'insensitive' } },
+    });
+    if (existing) {
+      educationsByName[name] = existing.education_id;
+    } else {
+      const created = await prisma.educationMaster.create({
+        data: { education_name: name, is_active: true },
+      });
+      educationsByName[name] = created.education_id;
+    }
+  }
+
   // 6. Super Admin employee (1-to-1 link target for user_manager)
   let adminEmployee = await prisma.employeeMaster.findFirst({
     where: {
@@ -136,9 +176,12 @@ async function main() {
         employee_code: 'EMP-001',
         employee_name: 'Vikramaditya Sen',
         employee_email: adminEmail,
-        employee_higher_education: 'M.Tech Computer Science',
+        employee_higher_education: 'M.Tech (Computer Science)',
+        education_id: educationsByName['M.Tech'],
+        education_specialization: 'Computer Science',
         employee_telephone: '+919800000001',
         employee_dob: new Date('1988-04-12'),
+        job_posting_location: 'SRHU',
         designation_id: designationsByName['System Administrator'],
         unit_id: unitsByName['Software Systems'],
         employee_joining_date: new Date('2024-01-10'),

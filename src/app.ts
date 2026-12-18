@@ -3,6 +3,7 @@ import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import { corsOptions } from './config/cors';
+import { env } from './config/env';
 import { errorHandler } from './middleware/errorHandler';
 import { notFoundHandler } from './middleware/notFound';
 import { apiRateLimiter } from './middleware/rateLimit';
@@ -11,6 +12,10 @@ import apiRouter from './routes';
 
 export function createApp() {
   const app = express();
+
+  if (env.NODE_ENV === 'production' || Boolean(process.env.VERCEL)) {
+    app.set('trust proxy', 1);
+  }
 
   app.use(requestId);
   app.use(helmet());

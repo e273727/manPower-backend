@@ -7,7 +7,7 @@ export interface AuthUser {
   role_name: RoleName;
   username: string;
   employee_name: string;
-  employee_email: string;
+  employee_email: string | null;
 }
 
 declare global {

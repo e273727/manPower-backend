@@ -3,6 +3,7 @@ import { prisma } from '../../lib/prisma';
 
 export const employeeInclude = {
   designation: { select: { designation_id: true, designation_name: true } },
+  education: { select: { education_id: true, education_name: true } },
   unit: {
     select: {
       unit_id: true,
@@ -66,19 +67,6 @@ export const employeesRepository = {
     });
   },
 
-  findApproverUsers() {
-    return prisma.userManager.findMany({
-      where: { is_active: true },
-      select: {
-        user_id: true,
-        username: true,
-        employee: { select: { employee_name: true, employee_code: true } },
-        role: { select: { role_name: true } },
-      },
-      orderBy: { user_id: 'asc' },
-    });
-  },
-
   findDetailById(employeeId: number) {
     return prisma.employeeMaster.findUnique({
       where: { employee_id: employeeId },
@@ -88,13 +76,9 @@ export const employeesRepository = {
           include: { skill: { select: { skill_id: true, skill_name: true, is_active: true } } },
           orderBy: { skill: { skill_name: 'asc' } },
         },
-        transferHistory: {
+        contractHistory: {
           include: {
-            fromUnit: { select: { unit_id: true, unit_name: true } },
-            toUnit: { select: { unit_id: true, unit_name: true } },
-            fromDesignation: { select: { designation_id: true, designation_name: true } },
-            toDesignation: { select: { designation_id: true, designation_name: true } },
-            approvedByUser: {
+            createdByUser: {
               select: {
                 user_id: true,
                 username: true,
@@ -102,7 +86,7 @@ export const employeesRepository = {
               },
             },
           },
-          orderBy: [{ effective_date: 'desc' }, { transfer_id: 'desc' }],
+          orderBy: [{ created_at: 'desc' }, { extension_id: 'desc' }],
         },
         managedProjects: {
           where: { is_active: true },

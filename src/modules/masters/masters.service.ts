@@ -102,6 +102,22 @@ export async function listMasters(
         updated_at: r.updated_at,
       }));
     }
+    case 'educations': {
+      const rows = await prisma.educationMaster.findMany({
+        where: {
+          ...activeFilter,
+          ...(search ? { education_name: { contains: search, mode: 'insensitive' } } : {}),
+        },
+        orderBy: { education_name: 'asc' },
+      });
+      return rows.map((r) => ({
+        id: r.education_id,
+        name: r.education_name,
+        is_active: r.is_active,
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+      }));
+    }
     case 'roles': {
       const rows = await prisma.roleMaster.findMany({
         where: {
@@ -239,6 +255,31 @@ export async function createMaster(
         return {
           id: row.skill_id,
           name: row.skill_name,
+          is_active: row.is_active,
+          created_at: row.created_at,
+          updated_at: row.updated_at,
+        };
+      }
+      case 'educations': {
+        const dup = await tx.educationMaster.findFirst({
+          where: { education_name: { equals: body.name, mode: 'insensitive' } },
+        });
+        if (dup) throw conflict('Education name already exists.');
+        const row = await tx.educationMaster.create({
+          data: { education_name: body.name, updated_by: actorUserId },
+        });
+        await writeAuditLog(tx, {
+          tableName: 'education_master',
+          recordId: row.education_id,
+          actionType: 'INSERT',
+          oldValues: null,
+          newValues: row as unknown as Record<string, unknown>,
+          changedBy: actorUserId,
+          ipAddress,
+        });
+        return {
+          id: row.education_id,
+          name: row.education_name,
           is_active: row.is_active,
           created_at: row.created_at,
           updated_at: row.updated_at,
@@ -411,6 +452,34 @@ export async function updateMaster(
           updated_at: updated.updated_at,
         };
       }
+      case 'educations': {
+        const existing = await tx.educationMaster.findUnique({ where: { education_id: id } });
+        if (!existing) throw notFound('Education record not found.');
+        const dup = await tx.educationMaster.findFirst({
+          where: { education_id: { not: id }, education_name: { equals: body.name, mode: 'insensitive' } },
+        });
+        if (dup) throw conflict('Education name already exists.');
+        const updated = await tx.educationMaster.update({
+          where: { education_id: id },
+          data: { education_name: body.name, updated_by: actorUserId },
+        });
+        await writeAuditLog(tx, {
+          tableName: 'education_master',
+          recordId: id,
+          actionType: 'UPDATE',
+          oldValues: { education_name: existing.education_name },
+          newValues: { education_name: updated.education_name },
+          changedBy: actorUserId,
+          ipAddress,
+        });
+        return {
+          id: updated.education_id,
+          name: updated.education_name,
+          is_active: updated.is_active,
+          created_at: updated.created_at,
+          updated_at: updated.updated_at,
+        };
+      }
       case 'roles': {
         const existing = await tx.roleMaster.findUnique({ where: { role_id: id } });
         if (!existing) throw notFound( 'Role not found.');
@@ -448,6 +517,7 @@ const MASTER_TABLE_MAP: Record<MasterType, { table: string; idCol: string }> = {
   units: { table: 'unit_master', idCol: 'unit_id' },
   designations: { table: 'designation_master', idCol: 'designation_id' },
   skills: { table: 'skill_master', idCol: 'skill_id' },
+  educations: { table: 'education_master', idCol: 'education_id' },
   roles: { table: 'role_master', idCol: 'role_id' },
 };
 
@@ -530,6 +600,20 @@ export async function toggleMasterStatus(
         result = {
           id: u.skill_id,
           name: u.skill_name,
+          is_active: u.is_active,
+          created_at: u.created_at,
+          updated_at: u.updated_at,
+        };
+        break;
+      }
+      case 'educations': {
+        const u = await tx.educationMaster.update({
+          where: { education_id: id },
+          data: { is_active: isActive, updated_by: actorUserId },
+        });
+        result = {
+          id: u.education_id,
+          name: u.education_name,
           is_active: u.is_active,
           created_at: u.created_at,
           updated_at: u.updated_at,

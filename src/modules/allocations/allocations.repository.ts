@@ -23,16 +23,6 @@ export const allocationInclude = {
       is_active: true,
     },
   },
-  requisition: {
-    select: {
-      requisition_id: true,
-      requisition_type: true,
-      requisition_status: true,
-      headcount: true,
-      designation: { select: { designation_id: true, designation_name: true } },
-      skill: { select: { skill_id: true, skill_name: true } },
-    },
-  },
   allocatedByUser: {
     select: {
       user_id: true,

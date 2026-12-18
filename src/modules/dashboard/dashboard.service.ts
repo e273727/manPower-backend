@@ -21,24 +21,17 @@ export async function getDashboardCounts(user: AuthUser): Promise<DashboardCount
           ],
         };
 
-  const requisitionScope: Prisma.ManpowerRequisitionWhereInput =
+  const allocationScope: Prisma.ProjectAllocationWhereInput =
     user.role_name === ROLES.PROJECT_MANAGER
       ? { is_active: true, project: { project_manager_id: user.employee_id } }
       : { is_active: true };
 
-  const [
-    totalProjects,
-    activeProjects,
-    totalEmployees,
-    activeEmployees,
-    openRequisitions,
-    pendingApprovals,
-  ] = await dashboardRepository.getCounts(projectScope, employeeScope, requisitionScope);
+  const [totalProjects, activeProjects, totalEmployees, activeEmployees, activeAllocations] =
+    await dashboardRepository.getCounts(projectScope, employeeScope, allocationScope);
 
   return {
     projects: { total: totalProjects, active: activeProjects },
     employees: { total: totalEmployees, active: activeEmployees },
-    open_requisitions: openRequisitions,
-    pending_approvals: pendingApprovals,
+    active_allocations: activeAllocations,
   };
 }

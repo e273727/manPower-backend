@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
-export const MASTER_TYPES = ['departments', 'units', 'designations', 'skills', 'roles'] as const;
+export const MASTER_TYPES = [
+  'departments',
+  'units',
+  'designations',
+  'skills',
+  'educations',
+  'roles',
+] as const;
 export type MasterType = (typeof MASTER_TYPES)[number];
 
 export const masterTypeParamSchema = z.object({
@@ -33,9 +40,13 @@ export const createSkillSchema = z.object({
   name: z.string().trim().min(1, 'Skill name is required.').max(100),
 });
 
+export const createEducationSchema = z.object({
+  name: z.string().trim().min(2, 'Education name is required.').max(100),
+});
+
 export const createRoleSchema = z.object({
   name: z.enum(['Super Admin', 'HR Manager', 'Project Manager'], {
-    errorMap: () => ({ message: 'Only Super Admin, HR Manager, or Project Manager roles are permitted.' }),
+    errorMap: () => ({ message: 'Only Super Admin, HR Manager, or Project Incharge roles are permitted.' }),
   }),
 });
 

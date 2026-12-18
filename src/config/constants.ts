@@ -10,6 +10,8 @@ export const ALLOWED_ROLES = [
   ROLES.PROJECT_MANAGER,
 ] as const;
 
+export const PROJECT_INCHARGE_DESIGNATION_NAMES = ['Project Manager', 'Project Incharge'] as const;
+
 export const EMPLOYEE_ACTIVITY_STATUSES = ['ACTIVE', 'RESIGNED', 'TERMINATED'] as const;
 
 export const PROJECT_ACTIVITY_STATUSES = [
@@ -24,3 +26,5 @@ export const AUDIT_ACTION_TYPES = ['INSERT', 'UPDATE', 'DELETE', 'SOFT_DELETE'] 
 
 export const DEFAULT_PAGE_SIZE = 20;
 export const MAX_PAGE_SIZE = 100;
+
+export const MONTHLY_PAID_LEAVE_ALLOWANCE = 2;

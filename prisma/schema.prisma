@@ -46,16 +46,18 @@ model UserManager {
   updatedRoles        RoleMaster[]               @relation("RoleUpdatedBy")
   updatedDepartments  DepartmentMaster[]         @relation("DepartmentUpdatedBy")
   updatedUnits        UnitMaster[]               @relation("UnitUpdatedBy")
-  updatedDesignations DesignationMaster[]        @relation("DesignationUpdatedBy")
-  updatedSkills       SkillMaster[]              @relation("SkillUpdatedBy")
-  createdEmployees    EmployeeMaster[]           @relation("EmployeeCreatedBy")
+  updatedDesignations       DesignationMaster[]        @relation("DesignationUpdatedBy")
+  updatedSkills             SkillMaster[]              @relation("SkillUpdatedBy")
+  updatedEducations         EducationMaster[]          @relation("EducationUpdatedBy")
+  createdEmployees          EmployeeMaster[]           @relation("EmployeeCreatedBy")
   updatedEmployees    EmployeeMaster[]           @relation("EmployeeUpdatedBy")
   updatedEmpSkills    EmployeeSkillBridgeTable[] @relation("EmployeeSkillUpdatedBy")
   createdProjects     ProjectMaster[]            @relation("ProjectCreatedBy")
   updatedProjects     ProjectMaster[]            @relation("ProjectUpdatedBy")
-  approvedTransfers   EmployeeTransferHistory[]  @relation("TransferApprovedBy")
-  createdTransfers    EmployeeTransferHistory[]  @relation("TransferCreatedBy")
-  auditLogs           AuditLog[]                 @relation("AuditChangedBy")
+  approvedTransfers         EmployeeTransferHistory[] @relation("TransferApprovedBy")
+  createdTransfers          EmployeeTransferHistory[] @relation("TransferCreatedBy")
+  createdContractExtensions EmployeeContractHistory[] @relation("ContractExtensionCreatedBy")
+  auditLogs                 AuditLog[]                @relation("AuditChangedBy")
 
   requestedRequisitions ManpowerRequisition[]  @relation("RequisitionRequestedBy")
   createdRequisitions   ManpowerRequisition[]  @relation("RequisitionCreatedBy")
@@ -72,6 +74,8 @@ model UserManager {
   attendanceExported    AttendanceSubmission[] @relation("AttendanceExportedBy")
   attendanceUpdated     AttendanceSubmission[] @relation("AttendanceUpdatedBy")
   attendanceEntriesUpd  AttendanceEntry[]      @relation("AttendanceEntryUpdatedBy")
+  uploadedProjectDocs   ProjectDocument[]      @relation("ProjectDocumentUploadedBy")
+  updatedProjectDocs    ProjectDocument[]      @relation("ProjectDocumentUpdatedBy")
 
   @@map("user_manager")
 }
@@ -101,8 +105,9 @@ model UnitMaster {
 
   department    DepartmentMaster          @relation("UnitDepartment", fields: [department_id], references: [department_id], onDelete: Restrict)
   updatedByUser UserManager?              @relation("UnitUpdatedBy", fields: [updated_by], references: [user_id], onDelete: SetNull)
-  employees     EmployeeMaster[]          @relation("EmployeeUnit")
-  transfersFrom EmployeeTransferHistory[] @relation("TransferFromUnit")
+  employees         EmployeeMaster[]          @relation("EmployeeUnit")
+  ownerUnitProjects ProjectMaster[]           @relation("ProjectOwnerUnit")
+  transfersFrom     EmployeeTransferHistory[] @relation("TransferFromUnit")
   transfersTo   EmployeeTransferHistory[] @relation("TransferToUnit")
 
   @@unique([department_id, unit_name])
@@ -141,17 +146,37 @@ model SkillMaster {
   @@map("skill_master")
 }
 
+model EducationMaster {
+  education_id   Int      @id @default(autoincrement())
+  education_name String   @unique @db.VarChar(100)
+  is_active      Boolean  @default(true)
+  created_at     DateTime @default(now()) @db.Timestamp(6)
+  updated_at     DateTime @default(now()) @updatedAt @db.Timestamp(6)
+  updated_by     Int?
+
+  updatedByUser UserManager?     @relation("EducationUpdatedBy", fields: [updated_by], references: [user_id], onDelete: SetNull)
+  employees     EmployeeMaster[] @relation("EmployeeEducation")
+
+  @@map("education_master")
+}
+
 model EmployeeMaster {
   employee_id                Int       @id @default(autoincrement())
   employee_code              String    @unique @db.VarChar(30)
   employee_name              String    @db.VarChar(150)
-  employee_email             String    @unique @db.VarChar(150)
-  employee_higher_education String?   @db.VarChar(150)
+  employee_email             String?   @unique @db.VarChar(150)
+  employee_higher_education  String?   @db.VarChar(150)
+  education_id               Int?
+  education_specialization   String?   @db.VarChar(100)
   employee_telephone         String?   @db.VarChar(15)
   employee_dob               DateTime? @db.Date
+  guardian_name              String?   @db.VarChar(150)
+  job_posting_location       String?   @default("SRHU") @db.VarChar(150)
+  employment_type            String    @default("PROJECT_STAFF") @db.VarChar(30)
   designation_id             Int
   unit_id                    Int
   employee_joining_date      DateTime  @db.Date
+  contract_end_date          DateTime? @db.Date
   employee_activity_status   String    @default("ACTIVE") @db.VarChar(20)
   exit_date                  DateTime? @db.Date
   is_active                  Boolean   @default(true)
@@ -162,6 +187,7 @@ model EmployeeMaster {
 
   designation   DesignationMaster @relation("EmployeeDesignation", fields: [designation_id], references: [designation_id], onDelete: Restrict)
   unit          UnitMaster        @relation("EmployeeUnit", fields: [unit_id], references: [unit_id], onDelete: Restrict)
+  education     EducationMaster?  @relation("EmployeeEducation", fields: [education_id], references: [education_id], onDelete: Restrict)
   createdByUser UserManager?      @relation("EmployeeCreatedBy", fields: [created_by], references: [user_id], onDelete: SetNull)
   updatedByUser UserManager?      @relation("EmployeeUpdatedBy", fields: [updated_by], references: [user_id], onDelete: SetNull)
 
@@ -169,6 +195,7 @@ model EmployeeMaster {
   skills             EmployeeSkillBridgeTable[] @relation("EmployeeSkillBridge")
   managedProjects    ProjectMaster[]            @relation("ProjectManager")
   transferHistory    EmployeeTransferHistory[]  @relation("EmployeeTransfers")
+  contractHistory    EmployeeContractHistory[]  @relation("EmployeeContractExtensions")
   recruitmentOutcome RecruitmentOutcome?        @relation("OutcomeEmployee")
   allocations        ProjectAllocation[]        @relation("AllocationEmployee")
 
@@ -203,6 +230,7 @@ model ProjectMaster {
   project_ending_date    DateTime? @db.Date
   activity_status        String    @default("PLANNED") @db.VarChar(25)
   project_manager_id     Int
+  owner_unit_id          Int?
   is_active              Boolean   @default(true)
   created_by             Int
   created_at             DateTime  @default(now()) @db.Timestamp(6)
@@ -210,12 +238,14 @@ model ProjectMaster {
   updated_at             DateTime  @default(now()) @updatedAt @db.Timestamp(6)
 
   projectManager EmployeeMaster @relation("ProjectManager", fields: [project_manager_id], references: [employee_id], onDelete: Restrict)
+  ownerUnit      UnitMaster?    @relation("ProjectOwnerUnit", fields: [owner_unit_id], references: [unit_id], onDelete: SetNull)
   createdByUser  UserManager    @relation("ProjectCreatedBy", fields: [created_by], references: [user_id], onDelete: Restrict)
   updatedByUser  UserManager?   @relation("ProjectUpdatedBy", fields: [updated_by], references: [user_id], onDelete: SetNull)
 
   requisitions          ManpowerRequisition[]  @relation("RequisitionProject")
   allocations           ProjectAllocation[]    @relation("AllocationProject")
   attendanceSubmissions AttendanceSubmission[] @relation("AttendanceProject")
+  documents             ProjectDocument[]      @relation("ProjectDocuments")
 
   @@map("project_master")
 }
@@ -242,6 +272,22 @@ model EmployeeTransferHistory {
   createdByUser   UserManager        @relation("TransferCreatedBy", fields: [created_by], references: [user_id], onDelete: Restrict)
 
   @@map("employee_transfer_history")
+}
+
+model EmployeeContractHistory {
+  extension_id      Int       @id @default(autoincrement())
+  employee_id       Int
+  previous_end_date DateTime? @db.Date
+  new_end_date      DateTime  @db.Date
+  extension_months  Int?
+  extension_reason  String?   @db.VarChar(255)
+  created_at        DateTime  @default(now()) @db.Timestamp(6)
+  created_by        Int
+
+  employee      EmployeeMaster @relation("EmployeeContractExtensions", fields: [employee_id], references: [employee_id], onDelete: Restrict)
+  createdByUser UserManager    @relation("ContractExtensionCreatedBy", fields: [created_by], references: [user_id], onDelete: Restrict)
+
+  @@map("employee_contract_history")
 }
 
 model AuditLog {
@@ -343,6 +389,8 @@ model ProjectAllocation {
   allocation_status     String    @default("ALLOCATED") @db.VarChar(25)
   allocation_start_date DateTime  @db.Date
   allocation_end_date   DateTime? @db.Date
+  posting_location      String?   @db.VarChar(150)
+  remarks               String?   @db.VarChar(500)
   allocated_by          Int
   is_active             Boolean   @default(true)
   created_by            Int
@@ -409,4 +457,26 @@ model AttendanceEntry {
 
   @@unique([submission_id, allocation_id])
   @@map("attendance_entry")
+}
+
+model ProjectDocument {
+  document_id Int      @id @default(autoincrement())
+  project_id  Int
+  file_name   String   @db.VarChar(255)
+  mime_type   String   @db.VarChar(150)
+  file_size   Int
+  description String?  @db.VarChar(255)
+  file_data   Bytes
+  is_active   Boolean  @default(true)
+  uploaded_by Int
+  created_at  DateTime @default(now()) @db.Timestamp(6)
+  updated_at  DateTime @default(now()) @updatedAt @db.Timestamp(6)
+  updated_by  Int?
+
+  project        ProjectMaster @relation("ProjectDocuments", fields: [project_id], references: [project_id], onDelete: Cascade)
+  uploadedByUser UserManager   @relation("ProjectDocumentUploadedBy", fields: [uploaded_by], references: [user_id], onDelete: Restrict)
+  updatedByUser  UserManager?  @relation("ProjectDocumentUpdatedBy", fields: [updated_by], references: [user_id], onDelete: SetNull)
+
+  @@index([project_id, is_active])
+  @@map("project_document")
 }

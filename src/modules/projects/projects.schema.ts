@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { requisitionFieldsSchema } from '../requisitions/requisitions.schema';
 
 const dateStringSchema = z
   .string()
@@ -31,11 +30,11 @@ const projectBaseSchema = z.object({
   project_starting_date: dateStringSchema,
   project_ending_date: dateStringSchema.optional().nullable(),
   activity_status: z.enum(PROJECT_STATUSES).default('PLANNED'),
-  project_manager_id: z.coerce.number().int().positive('Project manager is required.'),
+  project_manager_id: z.coerce.number().int().positive('Project Incharge is required.'),
 });
 
 export const createProjectSchema = projectBaseSchema.extend({
-  manpower: z.array(requisitionFieldsSchema).optional().default([]),
+  activity_status: z.enum(['PLANNED', 'ACTIVE']).optional(),
 });
 
 export const updateProjectSchema = projectBaseSchema;
@@ -44,6 +43,22 @@ export const toggleProjectActiveSchema = z.object({
   is_active: z.boolean(),
 });
 
+export const assignProjectManagerSchema = z.object({
+  project_manager_id: z.coerce.number().int().positive('Project Incharge is required.'),
+});
+
+export const listProjectDocumentsQuerySchema = z.object({
+  is_active: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+});
+
+export const toggleProjectDocumentActiveSchema = z.object({
+  is_active: z.boolean(),
+});
+
 export type ListProjectsQuery = z.infer<typeof listProjectsQuerySchema>;
 export type CreateProjectInput = z.infer<typeof createProjectSchema>;
 export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
+export type ListProjectDocumentsQuery = z.infer<typeof listProjectDocumentsQuerySchema>;
