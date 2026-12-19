@@ -11,7 +11,14 @@ export const employeeInclude = {
       department: { select: { department_id: true, department_name: true } },
     },
   },
-  userAccount: { select: { user_id: true, username: true, is_active: true } },
+  userAccount: {
+    select: {
+      user_id: true,
+      username: true,
+      is_active: true,
+      role: { select: { role_id: true, role_name: true } },
+    },
+  },
 } satisfies Prisma.EmployeeMasterInclude;
 
 export const employeesRepository = {
@@ -22,10 +29,24 @@ export const employeesRepository = {
         include: {
           ...employeeInclude,
           allocations: {
-            where: { is_active: true, allocation_status: 'ALLOCATED' },
+            where: {
+              is_active: true,
+              allocation_status: 'ALLOCATED',
+              project: { is_active: true, activity_status: { in: ['PLANNED', 'ACTIVE'] } },
+            },
             select: {
               project_id: true,
-              project: { select: { project_id: true, project_code: true, project_name: true } },
+              project: { select: { project_id: true, project_name: true } },
+            },
+          },
+          managedProjects: {
+            where: {
+              is_active: true,
+              activity_status: { in: ['PLANNED', 'ACTIVE'] },
+            },
+            select: {
+              project_id: true,
+              project_name: true,
             },
           },
         },
@@ -36,11 +57,16 @@ export const employeesRepository = {
       prisma.employeeMaster.count({ where }),
     ]);
 
-    const items = rows.map(({ allocations, ...emp }) => {
-      const seen = new Map<number, { project_id: number; project_code: string; project_name: string }>();
+    const items = rows.map(({ allocations, managedProjects, ...emp }) => {
+      const seen = new Map<number, { project_id: number; project_name: string }>();
       for (const a of allocations) {
         if (!seen.has(a.project_id)) {
           seen.set(a.project_id, a.project);
+        }
+      }
+      for (const mp of managedProjects) {
+        if (!seen.has(mp.project_id)) {
+          seen.set(mp.project_id, mp);
         }
       }
       const active_projects = Array.from(seen.values());
@@ -92,7 +118,6 @@ export const employeesRepository = {
           where: { is_active: true },
           select: {
             project_id: true,
-            project_code: true,
             project_name: true,
             activity_status: true,
           },
@@ -108,7 +133,6 @@ export const employeesRepository = {
             project: {
               select: {
                 project_id: true,
-                project_code: true,
                 project_name: true,
                 activity_status: true,
               },

@@ -70,13 +70,13 @@ async function assertNoActiveManagedProjects(tx: Prisma.TransactionClient, emplo
       is_active: true,
       activity_status: { in: ['PLANNED', 'ACTIVE'] },
     },
-    select: { project_code: true, project_name: true, activity_status: true },
+    select: { project_name: true, activity_status: true },
   });
 
   if (blockingProjects.length > 0) {
-    const codes = blockingProjects.map((p) => `${p.project_code} (${p.activity_status})`).join(', ');
+    const names = blockingProjects.map((p) => `${p.project_name} (${p.activity_status})`).join(', ');
     throw conflict(
-      `Cannot process employee exit while managing PLANNED or ACTIVE project(s): ${codes}. Reassign Project Incharge first.`,
+      `Cannot process employee exit while managing PLANNED or ACTIVE project(s): ${names}. Reassign Project Incharge first.`,
     );
   }
 }

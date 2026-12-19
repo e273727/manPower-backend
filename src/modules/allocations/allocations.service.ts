@@ -100,7 +100,6 @@ export async function listEligibleEmployees(query: EligibleEmployeesQuery) {
           project: {
             select: {
               project_id: true,
-              project_code: true,
               project_name: true,
               activity_status: true,
             },
@@ -139,7 +138,6 @@ export async function listEligibleEmployees(query: EligibleEmployeesQuery) {
       current_projects: emp.allocations.map((a) => ({
         allocation_id: a.allocation_id,
         project_id: a.project_id,
-        project_code: a.project.project_code,
         project_name: a.project.project_name,
         activity_status: a.project.activity_status,
         project_role: a.project_role,
@@ -161,6 +159,16 @@ export async function listEligibleEmployees(query: EligibleEmployeesQuery) {
   return mapped;
 }
 
+function stripAllocationProjectCode<
+  T extends { project: { project_code?: string } & Record<string, unknown> },
+>(allocation: T, roleName: AuthUser['role_name']) {
+  if (roleName === ROLES.SUPER_ADMIN) {
+    return allocation;
+  }
+  const { project_code: _hidden, ...projectRest } = allocation.project;
+  return { ...allocation, project: projectRest };
+}
+
 export async function listAllocations(query: ListAllocationsQuery, user: AuthUser) {
   const where: Prisma.ProjectAllocationWhereInput = {};
 
@@ -178,7 +186,9 @@ export async function listAllocations(query: ListAllocationsQuery, user: AuthUse
       { project_role: { contains: query.search, mode: 'insensitive' } },
       { employee: { employee_code: { contains: query.search, mode: 'insensitive' } } },
       { employee: { employee_name: { contains: query.search, mode: 'insensitive' } } },
-      { project: { project_code: { contains: query.search, mode: 'insensitive' } } },
+      ...(user.role_name === ROLES.SUPER_ADMIN
+        ? [{ project: { project_code: { contains: query.search, mode: 'insensitive' as const } } }]
+        : []),
       { project: { project_name: { contains: query.search, mode: 'insensitive' } } },
     ];
   }
@@ -186,7 +196,12 @@ export async function listAllocations(query: ListAllocationsQuery, user: AuthUse
   const { page, pageSize, skip } = normalizePagination(query.page, query.pageSize);
   const [items, total] = await allocationsRepository.findMany(where, skip, pageSize);
 
-  return { items, total, page, pageSize };
+  return {
+    items: items.map((item) => stripAllocationProjectCode(item, user.role_name)),
+    total,
+    page,
+    pageSize,
+  };
 }
 
 export async function getAllocationById(allocationId: number, user: AuthUser) {
@@ -197,7 +212,7 @@ export async function getAllocationById(allocationId: number, user: AuthUser) {
     throw forbidden('You can only view allocations for projects assigned to you.');
   }
 
-  return existing;
+  return stripAllocationProjectCode(existing, user.role_name);
 }
 
 export async function createAllocation(
@@ -245,7 +260,7 @@ export async function createAllocation(
     project.project_ending_date,
   );
 
-  return prisma.$transaction(async (tx) => {
+  const createdAllocation = await prisma.$transaction(async (tx) => {
     const created = await tx.projectAllocation.create({
       data: {
         employee_id: input.employee_id,
@@ -288,6 +303,8 @@ export async function createAllocation(
 
     return created;
   });
+
+  return stripAllocationProjectCode(createdAllocation, user.role_name);
 }
 
 export async function updateAllocation(
@@ -329,7 +346,7 @@ export async function updateAllocation(
     existing.project.project_ending_date,
   );
 
-  return prisma.$transaction(async (tx) => {
+  const updatedAllocation = await prisma.$transaction(async (tx) => {
     const updated = await tx.projectAllocation.update({
       where: { allocation_id: allocationId },
       data: {
@@ -364,6 +381,8 @@ export async function updateAllocation(
 
     return updated;
   });
+
+  return stripAllocationProjectCode(updatedAllocation, user.role_name);
 }
 
 export async function releaseAllocation(
@@ -386,7 +405,7 @@ export async function releaseAllocation(
     throw badRequest('Release end date cannot be before allocation start date.');
   }
 
-  return prisma.$transaction(async (tx) => {
+  const releasedAllocation = await prisma.$transaction(async (tx) => {
     const updated = await tx.projectAllocation.update({
       where: { allocation_id: allocationId },
       data: {
@@ -415,6 +434,8 @@ export async function releaseAllocation(
 
     return updated;
   });
+
+  return stripAllocationProjectCode(releasedAllocation, user.role_name);
 }
 
 export async function toggleAllocationActive(
@@ -426,7 +447,7 @@ export async function toggleAllocationActive(
   const existing = await allocationsRepository.findById(allocationId);
   if (!existing) throw notFound('Allocation not found.');
 
-  return prisma.$transaction(async (tx) => {
+  const toggledAllocation = await prisma.$transaction(async (tx) => {
     const updated = await tx.projectAllocation.update({
       where: { allocation_id: allocationId },
       data: {
@@ -448,4 +469,6 @@ export async function toggleAllocationActive(
 
     return updated;
   });
+
+  return stripAllocationProjectCode(toggledAllocation, user.role_name);
 }

@@ -57,11 +57,21 @@ function computeHydratedEntries(entries: HydratableSubmission['entries']) {
   }));
 }
 
-async function hydrateSubmission(submission: HydratableSubmission) {
+function stripSubmissionProjectCode<
+  T extends { project: { project_code?: string } & Record<string, unknown> },
+>(submission: T, roleName: AuthUser['role_name']) {
+  if (roleName === ROLES.SUPER_ADMIN) {
+    return submission;
+  }
+  const { project_code: _hidden, ...projectRest } = submission.project;
+  return { ...submission, project: projectRest };
+}
+
+async function hydrateSubmission(submission: HydratableSubmission, roleName: AuthUser['role_name']) {
   const monthIso = submission.attendance_month.toISOString().slice(0, 10);
   const { daysInMonth } = getMonthBounds(monthIso);
 
-  const { _count, entries, ...rest } = submission;
+  const { _count, entries, ...rest } = stripSubmissionProjectCode(submission, roleName);
 
   return {
     ...rest,
@@ -91,7 +101,12 @@ export async function listAttendanceSubmissions(
   const { page, pageSize, skip } = normalizePagination(query.page, query.pageSize);
   const [items, total] = await attendanceRepository.findMany(where, skip, pageSize);
 
-  return { items, total, page, pageSize };
+  return {
+    items: items.map((item) => stripSubmissionProjectCode(item, user.role_name)),
+    total,
+    page,
+    pageSize,
+  };
 }
 
 export async function getAttendanceSubmissionById(submissionId: number, user: AuthUser) {
@@ -105,7 +120,7 @@ export async function getAttendanceSubmissionById(submissionId: number, user: Au
     throw forbidden('You can only view attendance for projects assigned to you.');
   }
 
-  return hydrateSubmission(submission);
+  return hydrateSubmission(submission, user.role_name);
 }
 
 export async function createAttendanceSubmission(
@@ -214,7 +229,7 @@ export async function createAttendanceSubmission(
   });
 
   const hydrated = await attendanceRepository.findById(createdId);
-  return hydrateSubmission(hydrated!);
+  return hydrateSubmission(hydrated!, user.role_name);
 }
 
 export async function syncDraftAttendanceEntries(
@@ -284,7 +299,7 @@ export async function syncDraftAttendanceEntries(
   }
 
   const refreshed = await attendanceRepository.findById(submissionId);
-  return hydrateSubmission(refreshed!);
+  return hydrateSubmission(refreshed!, user.role_name);
 }
 
 export async function updateAttendanceEntries(
@@ -368,7 +383,7 @@ export async function updateAttendanceEntries(
   });
 
   const refreshed = await attendanceRepository.findById(submissionId);
-  return hydrateSubmission(refreshed!);
+  return hydrateSubmission(refreshed!, user.role_name);
 }
 
 export async function submitAttendanceSubmission(
@@ -423,7 +438,7 @@ export async function submitAttendanceSubmission(
   });
 
   const refreshed = await attendanceRepository.findById(submissionId);
-  return hydrateSubmission(refreshed!);
+  return hydrateSubmission(refreshed!, user.role_name);
 }
 
 export async function verifyAttendanceSubmission(
@@ -470,7 +485,7 @@ export async function verifyAttendanceSubmission(
   });
 
   const refreshed = await attendanceRepository.findById(submissionId);
-  return hydrateSubmission(refreshed!);
+  return hydrateSubmission(refreshed!, user.role_name);
 }
 
 function escapeCsvCell(value: string | number | null | undefined): string {
@@ -495,7 +510,7 @@ export async function exportAttendanceSubmission(
   const existing = await attendanceRepository.findById(submissionId);
   if (!existing) throw notFound('Attendance submission not found.');
 
-  const hydrated = await hydrateSubmission(existing);
+  const hydrated = await hydrateSubmission(existing, ROLES.SUPER_ADMIN);
   let effectiveStatus = existing.submission_status;
 
   if (existing.submission_status === 'HR_VERIFIED') {
@@ -529,6 +544,11 @@ export async function exportAttendanceSubmission(
   }
 
   const monthLabel = existing.attendance_month.toISOString().slice(0, 7);
+  const safeProjectSlug = existing.project.project_name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40) || `project-${existing.project_id}`;
 
   if (format === 'csv') {
     const headers = [
@@ -561,7 +581,7 @@ export async function exportAttendanceSubmission(
     ];
 
     return {
-      filename: `attendance-${existing.project.project_code}-${monthLabel}.csv`,
+      filename: `attendance-${safeProjectSlug}-${monthLabel}.csv`,
       contentType: 'text/csv; charset=utf-8',
       body: Buffer.from(`\uFEFF${csvLines.join('\r\n')}`, 'utf8'),
     };
@@ -583,7 +603,7 @@ export async function exportAttendanceSubmission(
   });
 
   return {
-    filename: `attendance-${existing.project.project_code}-${monthLabel}.xlsx`,
+    filename: `attendance-${safeProjectSlug}-${monthLabel}.xlsx`,
     contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     body,
   };

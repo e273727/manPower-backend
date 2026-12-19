@@ -1,10 +1,11 @@
+import crypto from 'crypto';
 import { Prisma } from '@prisma/client';
 import { PROJECT_INCHARGE_DESIGNATION_NAMES, ROLES } from '../../config/constants';
 import { badRequest, conflict, forbidden, notFound } from '../../errors/httpErrors';
 import { writeAuditLog } from '../../lib/audit';
 import { normalizePagination } from '../../lib/pagination';
 import { prisma } from '../../lib/prisma';
-import { AuthUser } from '../../types/express';
+import { AuthUser, RoleName } from '../../types/express';
 import { projectInclude, projectsRepository } from './projects.repository';
 import { CreateProjectInput, ListProjectsQuery, UpdateProjectInput } from './projects.schema';
 
@@ -55,6 +56,36 @@ async function assertEligibleProjectIncharge(managerId: number): Promise<void> {
   }
 }
 
+function stripProjectCodeForRole<T extends { project_code?: string }>(
+  project: T,
+  roleName: RoleName,
+): Omit<T, 'project_code'> & { project_code?: string } {
+  if (roleName === ROLES.SUPER_ADMIN) {
+    return project;
+  }
+  const { project_code: _hidden, ...rest } = project;
+  return rest;
+}
+
+async function generateNextProjectCode(
+  tx: Prisma.TransactionClient,
+  projectId: number,
+): Promise<string> {
+  let seq = projectId;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const candidate = `PRJ-${String(seq).padStart(4, '0')}`;
+    const existing = await tx.projectMaster.findFirst({
+      where: { project_code: { equals: candidate, mode: 'insensitive' } },
+      select: { project_id: true },
+    });
+    if (!existing) {
+      return candidate;
+    }
+    seq += 1;
+  }
+  return `PRJ-${projectId}-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
+}
+
 export async function listProjects(query: ListProjectsQuery, user: AuthUser) {
   const where: Prisma.ProjectMasterWhereInput = {};
 
@@ -67,7 +98,9 @@ export async function listProjects(query: ListProjectsQuery, user: AuthUser) {
 
   if (query.search) {
     where.OR = [
-      { project_code: { contains: query.search, mode: 'insensitive' } },
+      ...(user.role_name === ROLES.SUPER_ADMIN
+        ? [{ project_code: { contains: query.search, mode: 'insensitive' as const } }]
+        : []),
       { project_name: { contains: query.search, mode: 'insensitive' } },
       { project_funded_by: { contains: query.search, mode: 'insensitive' } },
     ];
@@ -85,7 +118,12 @@ export async function listProjects(query: ListProjectsQuery, user: AuthUser) {
     prisma.projectMaster.count({ where }),
   ]);
 
-  return { items, total, page: query.page, pageSize: query.pageSize };
+  return {
+    items: items.map((item) => stripProjectCodeForRole(item, user.role_name)),
+    total,
+    page: query.page,
+    pageSize: query.pageSize,
+  };
 }
 
 export async function getProjectById(projectId: number, user: AuthUser) {
@@ -99,7 +137,7 @@ export async function getProjectById(projectId: number, user: AuthUser) {
   if (user.role_name === 'Project Manager' && project.project_manager_id !== user.employee_id) {
     throw forbidden( 'You can only view projects assigned to you.');
   }
-  return project;
+  return stripProjectCodeForRole(project, user.role_name);
 }
 
 export async function createProject(input: CreateProjectInput, user: AuthUser, ipAddress?: string) {
@@ -110,22 +148,21 @@ export async function createProject(input: CreateProjectInput, user: AuthUser, i
 
   const managerId = input.project_manager_id;
 
-  const [dupCode, dupName] = await Promise.all([
-    prisma.projectMaster.findFirst({ where: { project_code: { equals: input.project_code, mode: 'insensitive' } } }),
-    prisma.projectMaster.findFirst({ where: { project_name: { equals: input.project_name, mode: 'insensitive' } } }),
-  ]);
+  const dupName = await prisma.projectMaster.findFirst({
+    where: { project_name: { equals: input.project_name, mode: 'insensitive' } },
+  });
 
-  if (dupCode) throw conflict( 'Project code already exists.');
   if (dupName) throw conflict( 'Project name already exists.');
   await assertEligibleProjectIncharge(managerId);
 
   const initialStatus =
     input.activity_status ?? deriveInitialProjectStatus(input.project_starting_date);
 
-  return prisma.$transaction(async (tx) => {
-    const created = await tx.projectMaster.create({
+  const createdProject = await prisma.$transaction(async (tx) => {
+    const tempCode = `__TMP_${crypto.randomUUID().slice(0, 16)}`;
+    const inserted = await tx.projectMaster.create({
       data: {
-        project_code: input.project_code,
+        project_code: tempCode,
         project_name: input.project_name,
         project_description: input.project_description || null,
         project_funded_by: input.project_funded_by || null,
@@ -141,6 +178,13 @@ export async function createProject(input: CreateProjectInput, user: AuthUser, i
         created_by: user.user_id,
         updated_by: user.user_id,
       },
+      select: { project_id: true },
+    });
+
+    const generatedCode = await generateNextProjectCode(tx, inserted.project_id);
+    const created = await tx.projectMaster.update({
+      where: { project_id: inserted.project_id },
+      data: { project_code: generatedCode },
       include: projectInclude,
     });
 
@@ -164,6 +208,8 @@ export async function createProject(input: CreateProjectInput, user: AuthUser, i
 
     return created;
   });
+
+  return stripProjectCodeForRole(createdProject, user.role_name);
 }
 
 export async function updateProject(
@@ -182,24 +228,17 @@ export async function updateProject(
 
   const managerId = input.project_manager_id;
 
-  const [dupCode, dupName] = await Promise.all([
-    prisma.projectMaster.findFirst({
-      where: { project_id: { not: projectId }, project_code: { equals: input.project_code, mode: 'insensitive' } },
-    }),
-    prisma.projectMaster.findFirst({
-      where: { project_id: { not: projectId }, project_name: { equals: input.project_name, mode: 'insensitive' } },
-    }),
-  ]);
+  const dupName = await prisma.projectMaster.findFirst({
+    where: { project_id: { not: projectId }, project_name: { equals: input.project_name, mode: 'insensitive' } },
+  });
 
-  if (dupCode) throw conflict( 'Project code already exists.');
   if (dupName) throw conflict( 'Project name already exists.');
   await assertEligibleProjectIncharge(managerId);
 
-  return prisma.$transaction(async (tx) => {
+  const updatedProject = await prisma.$transaction(async (tx) => {
     const updated = await tx.projectMaster.update({
       where: { project_id: projectId },
       data: {
-        project_code: input.project_code,
         project_name: input.project_name,
         project_description: input.project_description || null,
         project_funded_by: input.project_funded_by || null,
@@ -242,6 +281,8 @@ export async function updateProject(
 
     return updated;
   });
+
+  return stripProjectCodeForRole(updatedProject, user.role_name);
 }
 
 export async function assignProjectManager(
@@ -261,7 +302,7 @@ export async function assignProjectManager(
   }
   await assertEligibleProjectIncharge(projectManagerId);
 
-  return prisma.$transaction(async (tx) => {
+  const updatedProject = await prisma.$transaction(async (tx) => {
     const updated = await tx.projectMaster.update({
       where: { project_id: projectId },
       data: {
@@ -283,6 +324,8 @@ export async function assignProjectManager(
 
     return updated;
   });
+
+  return stripProjectCodeForRole(updatedProject, user.role_name);
 }
 
 export async function toggleProjectActive(
@@ -298,7 +341,7 @@ export async function toggleProjectActive(
   const existing = await prisma.projectMaster.findUnique({ where: { project_id: projectId } });
   if (!existing) throw notFound('Project not found.');
 
-  return prisma.$transaction(async (tx) => {
+  const updatedProject = await prisma.$transaction(async (tx) => {
     const updated = await tx.projectMaster.update({
       where: { project_id: projectId },
       data: { is_active: isActive, updated_by: user.user_id },
@@ -317,4 +360,6 @@ export async function toggleProjectActive(
 
     return updated;
   });
+
+  return stripProjectCodeForRole(updatedProject, user.role_name);
 }

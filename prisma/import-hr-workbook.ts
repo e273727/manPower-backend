@@ -149,8 +149,11 @@ function normalizeProjectKey(rawName: string): { name: string; codeHint: string 
   if (n.includes('Billing Capacity')) return { name: 'Billing Capacity of Palliative Care Services - Chronic Debilitating Conditions', codeHint: 'PRJ-PALLBC' };
   if (n.includes('HistoAI')) return { name: 'HistoAI: Contextual Historical Data Repository with LLM-Powered Search', codeHint: 'PRJ-HISTOAI' };
   if (n.includes('AURA')) return { name: 'AURA: AI-Enabled Unified Reporting for Accounting', codeHint: 'PRJ-AURA' };
-  if (n.includes('Anusandhan National Research') || n === 'ANRF/ARG Project') {
-    return { name: 'Anusandhan National Research Foundation (ANRF/ARG)', codeHint: 'PRJ-ANRF' };
+  if (n.includes('Anusandhan National Research')) {
+    return { name: 'Anusandhan National Research Foundation', codeHint: 'PRJ-ANRF' };
+  }
+  if (n === 'ANRF/ARG Project') {
+    return { name: 'ANRF/ARG Project', codeHint: 'PRJ-ANRF-ARG' };
   }
   if (n.includes('Brahamgiri Prananyam')) return { name: 'Effectiveness of Bhramari Pranayama in Enhancing Wound Healing', codeHint: 'PRJ-YOGAWH' };
   if (n.startsWith('DHR Starpup Grant')) return { name: 'DHR Startup Grant', codeHint: 'PRJ-DHR' };
@@ -407,6 +410,7 @@ async function main() {
   await prisma.recruitmentOutcome.deleteMany({});
   await prisma.requisitionApproval.deleteMany({});
   await prisma.manpowerRequisition.deleteMany({});
+  await prisma.employeeContractHistory.deleteMany({});
   await prisma.employeeTransferHistory.deleteMany({});
   await prisma.employeeSkillBridgeTable.deleteMany({});
   await prisma.projectMaster.deleteMany({});
@@ -565,6 +569,7 @@ async function main() {
     guardian: string | null;
     designation: string;
     unit: string;
+    postingLocation: string | null;
     joiningDate: Date;
     contractEndDate: Date | null;
     employmentType: string;
@@ -578,6 +583,7 @@ async function main() {
     const parsedJoin = parseExcelDate(row.joiningDate);
     const parsedEnd = parseExcelDate(row.contractEndDate);
     const empType = inferEmploymentType(desigName, row.remarks, row.employmentType);
+    const cleanLoc = row.postingLocation?.trim() || null;
 
     const existing = employeeMeta.get(personKey);
     if (!existing) {
@@ -592,6 +598,7 @@ async function main() {
         guardian: row.guardian && row.guardian !== '-' ? row.guardian.trim() : null,
         designation: desigName === 'Project Staff' ? 'Project Associate - I' : desigName,
         unit: unitName,
+        postingLocation: cleanLoc,
         joiningDate: parsedJoin || new Date(Date.UTC(2025, 0, 1)),
         contractEndDate: parsedEnd,
         employmentType: empType,
@@ -599,6 +606,9 @@ async function main() {
     } else {
       if (!existing.guardian && row.guardian && row.guardian !== '-') {
         existing.guardian = row.guardian.trim();
+      }
+      if (!existing.postingLocation && cleanLoc) {
+        existing.postingLocation = cleanLoc;
       }
       if (parsedJoin && parsedJoin < existing.joiningDate) {
         existing.joiningDate = parsedJoin;
@@ -625,6 +635,7 @@ async function main() {
         employee_name: meta.name,
         employee_email: null,
         guardian_name: meta.guardian,
+        job_posting_location: meta.postingLocation || 'SRHU',
         employment_type: meta.employmentType,
         designation_id: desigId,
         unit_id: unitIds.get(meta.unit) || unitIds.get('SRHU')!,
@@ -680,15 +691,10 @@ async function main() {
   }
 
   const projectDbIds = new Map<string, { id: number; startDate: Date; endDate: Date | null }>();
-  let codeCounter = 1;
-  const usedProjCodes = new Set<string>();
+  let projSeq = 1;
 
   for (const [projName, meta] of projectMap.entries()) {
-    let finalCode = meta.code.slice(0, 30);
-    while (usedProjCodes.has(finalCode)) {
-      finalCode = `${meta.code.slice(0, 26)}-${codeCounter++}`;
-    }
-    usedProjCodes.add(finalCode);
+    const finalCode = `PRJ-${String(projSeq++).padStart(4, '0')}`;
 
     // Ensure endDate is strictly > startDate if set
     let safeEnd = meta.hasOpenEnded ? null : meta.endDate;

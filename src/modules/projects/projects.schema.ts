@@ -18,7 +18,6 @@ export const listProjectsQuerySchema = z.object({
 });
 
 const projectBaseSchema = z.object({
-  project_code: z.string().trim().min(1, 'Project code is required.').max(30),
   project_name: z.string().trim().min(2, 'Project name is required.').max(150),
   project_description: z.string().trim().optional().nullable(),
   project_funded_by: z.string().trim().max(150).optional().nullable(),
