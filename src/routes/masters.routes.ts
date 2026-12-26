@@ -6,6 +6,7 @@ import { validateQuery } from '../middleware/validate';
 import {
   createMasterHandler,
   listMastersHandler,
+  lookupPincodeHandler,
   toggleMasterStatusHandler,
   updateMasterHandler,
 } from '../modules/masters/masters.controller';
@@ -15,6 +16,7 @@ const router = Router();
 
 router.use(authenticate);
 
+router.get('/pincode/:code', lookupPincodeHandler);
 router.get('/:type', validateQuery(listMastersQuerySchema), listMastersHandler);
 router.post('/:type', authorize(ROLES.SUPER_ADMIN, ROLES.HR_MANAGER), createMasterHandler);
 router.put('/:type/:id', authorize(ROLES.SUPER_ADMIN, ROLES.HR_MANAGER), updateMasterHandler);

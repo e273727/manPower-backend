@@ -18,6 +18,27 @@ export function isReservedSysAdminDesignation(name: string): boolean {
   );
 }
 
+export async function lookupPincode(code: string) {
+  const row = await prisma.pincodeMaster.findFirst({
+    where: { pincode: code, is_active: true },
+    include: {
+      district: { select: { district_id: true, district_name: true, is_active: true } },
+      state: { select: { state_id: true, state_name: true, is_active: true } },
+    },
+  });
+  if (!row || !row.district.is_active || !row.state.is_active) {
+    throw notFound('PIN code not found in master.');
+  }
+  return {
+    pincode_id: row.pincode_id,
+    pincode: row.pincode,
+    district_id: row.district_id,
+    district_name: row.district.district_name,
+    state_id: row.state_id,
+    state_name: row.state.state_name,
+  };
+}
+
 export async function listMasters(
   type: MasterType,
   query: ListMastersQuery,
@@ -118,6 +139,84 @@ export async function listMasters(
         updated_at: r.updated_at,
       }));
     }
+    case 'genders': {
+      const rows = await prisma.genderMaster.findMany({
+        where: {
+          ...activeFilter,
+          ...(search ? { gender_name: { contains: search, mode: 'insensitive' } } : {}),
+        },
+        orderBy: { gender_name: 'asc' },
+      });
+      return rows.map((r) => ({
+        id: r.gender_id,
+        name: r.gender_name,
+        is_active: r.is_active,
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+      }));
+    }
+    case 'states': {
+      const rows = await prisma.stateMaster.findMany({
+        where: {
+          ...activeFilter,
+          ...(search ? { state_name: { contains: search, mode: 'insensitive' } } : {}),
+        },
+        orderBy: { state_name: 'asc' },
+      });
+      return rows.map((r) => ({
+        id: r.state_id,
+        name: r.state_name,
+        is_active: r.is_active,
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+      }));
+    }
+    case 'districts': {
+      const rows = await prisma.districtMaster.findMany({
+        where: {
+          ...activeFilter,
+          ...(query.state_id ? { state_id: query.state_id } : {}),
+          ...(search ? { district_name: { contains: search, mode: 'insensitive' } } : {}),
+        },
+        include: { state: { select: { state_name: true } } },
+        orderBy: [{ state: { state_name: 'asc' } }, { district_name: 'asc' }],
+      });
+      return rows.map((r) => ({
+        id: r.district_id,
+        name: r.district_name,
+        state_id: r.state_id,
+        state_name: r.state.state_name,
+        is_active: r.is_active,
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+      }));
+    }
+    case 'pincodes': {
+      const rows = await prisma.pincodeMaster.findMany({
+        where: {
+          ...activeFilter,
+          ...(query.state_id ? { state_id: query.state_id } : {}),
+          ...(query.district_id ? { district_id: query.district_id } : {}),
+          ...(search ? { pincode: { contains: search, mode: 'insensitive' } } : {}),
+        },
+        include: {
+          state: { select: { state_name: true } },
+          district: { select: { district_name: true } },
+        },
+        orderBy: { pincode: 'asc' },
+      });
+      return rows.map((r) => ({
+        id: r.pincode_id,
+        name: r.pincode,
+        state_id: r.state_id,
+        state_name: r.state.state_name,
+        district_id: r.district_id,
+        district_name: r.district.district_name,
+        is_active: r.is_active,
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+      }));
+    }
     case 'roles': {
       const rows = await prisma.roleMaster.findMany({
         where: {
@@ -139,7 +238,7 @@ export async function listMasters(
 
 export async function createMaster(
   type: MasterType,
-  body: { name: string; department_id?: number },
+  body: { name: string; department_id?: number; state_id?: number; district_id?: number },
   actorUserId: number,
   callerRole: RoleName,
   ipAddress?: string,
@@ -285,6 +384,133 @@ export async function createMaster(
           updated_at: row.updated_at,
         };
       }
+      case 'genders': {
+        const dup = await tx.genderMaster.findFirst({
+          where: { gender_name: { equals: body.name, mode: 'insensitive' } },
+        });
+        if (dup) throw conflict('Gender name already exists.');
+        const row = await tx.genderMaster.create({
+          data: { gender_name: body.name, updated_by: actorUserId },
+        });
+        await writeAuditLog(tx, {
+          tableName: 'gender_master',
+          recordId: row.gender_id,
+          actionType: 'INSERT',
+          oldValues: null,
+          newValues: row as unknown as Record<string, unknown>,
+          changedBy: actorUserId,
+          ipAddress,
+        });
+        return {
+          id: row.gender_id,
+          name: row.gender_name,
+          is_active: row.is_active,
+          created_at: row.created_at,
+          updated_at: row.updated_at,
+        };
+      }
+      case 'states': {
+        const dup = await tx.stateMaster.findFirst({
+          where: { state_name: { equals: body.name, mode: 'insensitive' } },
+        });
+        if (dup) throw conflict('State name already exists.');
+        const row = await tx.stateMaster.create({
+          data: { state_name: body.name, updated_by: actorUserId },
+        });
+        await writeAuditLog(tx, {
+          tableName: 'state_master',
+          recordId: row.state_id,
+          actionType: 'INSERT',
+          oldValues: null,
+          newValues: row as unknown as Record<string, unknown>,
+          changedBy: actorUserId,
+          ipAddress,
+        });
+        return {
+          id: row.state_id,
+          name: row.state_name,
+          is_active: row.is_active,
+          created_at: row.created_at,
+          updated_at: row.updated_at,
+        };
+      }
+      case 'districts': {
+        const stateId = body.state_id!;
+        const state = await tx.stateMaster.findUnique({ where: { state_id: stateId } });
+        if (!state || !state.is_active) throw badRequest('Parent state is invalid or inactive.');
+        const dup = await tx.districtMaster.findFirst({
+          where: { state_id: stateId, district_name: { equals: body.name, mode: 'insensitive' } },
+        });
+        if (dup) throw conflict('District already exists in this state.');
+        const row = await tx.districtMaster.create({
+          data: { district_name: body.name, state_id: stateId, updated_by: actorUserId },
+          include: { state: { select: { state_name: true } } },
+        });
+        await writeAuditLog(tx, {
+          tableName: 'district_master',
+          recordId: row.district_id,
+          actionType: 'INSERT',
+          oldValues: null,
+          newValues: { district_id: row.district_id, district_name: row.district_name, state_id: row.state_id },
+          changedBy: actorUserId,
+          ipAddress,
+        });
+        return {
+          id: row.district_id,
+          name: row.district_name,
+          state_id: row.state_id,
+          state_name: row.state.state_name,
+          is_active: row.is_active,
+          created_at: row.created_at,
+          updated_at: row.updated_at,
+        };
+      }
+      case 'pincodes': {
+        const stateId = body.state_id!;
+        const districtId = body.district_id!;
+        const district = await tx.districtMaster.findUnique({
+          where: { district_id: districtId },
+          include: { state: { select: { state_name: true, is_active: true } } },
+        });
+        if (!district || !district.is_active || district.state_id !== stateId || !district.state.is_active) {
+          throw badRequest('Selected state and district combination is invalid.');
+        }
+        const dup = await tx.pincodeMaster.findUnique({ where: { pincode: body.name } });
+        if (dup) throw conflict('PIN code already exists.');
+        const row = await tx.pincodeMaster.create({
+          data: {
+            pincode: body.name,
+            state_id: stateId,
+            district_id: districtId,
+            updated_by: actorUserId,
+          },
+        });
+        await writeAuditLog(tx, {
+          tableName: 'pincode_master',
+          recordId: row.pincode_id,
+          actionType: 'INSERT',
+          oldValues: null,
+          newValues: {
+            pincode_id: row.pincode_id,
+            pincode: row.pincode,
+            state_id: row.state_id,
+            district_id: row.district_id,
+          },
+          changedBy: actorUserId,
+          ipAddress,
+        });
+        return {
+          id: row.pincode_id,
+          name: row.pincode,
+          state_id: row.state_id,
+          state_name: district.state.state_name,
+          district_id: row.district_id,
+          district_name: district.district_name,
+          is_active: row.is_active,
+          created_at: row.created_at,
+          updated_at: row.updated_at,
+        };
+      }
       case 'roles': {
         const dup = await tx.roleMaster.findFirst({
           where: { role_name: { equals: body.name, mode: 'insensitive' } },
@@ -317,7 +543,7 @@ export async function createMaster(
 export async function updateMaster(
   type: MasterType,
   id: number,
-  body: { name: string; department_id?: number },
+  body: { name: string; department_id?: number; state_id?: number; district_id?: number },
   actorUserId: number,
   callerRole: RoleName,
   ipAddress?: string,
@@ -480,6 +706,94 @@ export async function updateMaster(
           updated_at: updated.updated_at,
         };
       }
+      case 'genders': {
+        const existing = await tx.genderMaster.findUnique({ where: { gender_id: id } });
+        if (!existing) throw notFound('Gender record not found.');
+        const dup = await tx.genderMaster.findFirst({
+          where: { gender_id: { not: id }, gender_name: { equals: body.name, mode: 'insensitive' } },
+        });
+        if (dup) throw conflict('Gender name already exists.');
+        const updated = await tx.genderMaster.update({
+          where: { gender_id: id },
+          data: { gender_name: body.name, updated_by: actorUserId },
+        });
+        await writeAuditLog(tx, {
+          tableName: 'gender_master',
+          recordId: id,
+          actionType: 'UPDATE',
+          oldValues: { gender_name: existing.gender_name },
+          newValues: { gender_name: updated.gender_name },
+          changedBy: actorUserId,
+          ipAddress,
+        });
+        return {
+          id: updated.gender_id,
+          name: updated.gender_name,
+          is_active: updated.is_active,
+          created_at: updated.created_at,
+          updated_at: updated.updated_at,
+        };
+      }
+      case 'states': {
+        const existing = await tx.stateMaster.findUnique({ where: { state_id: id } });
+        if (!existing) throw notFound('State not found.');
+        const dup = await tx.stateMaster.findFirst({
+          where: { state_id: { not: id }, state_name: { equals: body.name, mode: 'insensitive' } },
+        });
+        if (dup) throw conflict('State name already exists.');
+        const updated = await tx.stateMaster.update({
+          where: { state_id: id },
+          data: { state_name: body.name, updated_by: actorUserId },
+        });
+        return {
+          id: updated.state_id,
+          name: updated.state_name,
+          is_active: updated.is_active,
+          created_at: updated.created_at,
+          updated_at: updated.updated_at,
+        };
+      }
+      case 'districts': {
+        const existing = await tx.districtMaster.findUnique({ where: { district_id: id } });
+        if (!existing) throw notFound('District not found.');
+        const stateId = body.state_id ?? existing.state_id;
+        const updated = await tx.districtMaster.update({
+          where: { district_id: id },
+          data: { district_name: body.name, state_id: stateId, updated_by: actorUserId },
+          include: { state: { select: { state_name: true } } },
+        });
+        return {
+          id: updated.district_id,
+          name: updated.district_name,
+          state_id: updated.state_id,
+          state_name: updated.state.state_name,
+          is_active: updated.is_active,
+          created_at: updated.created_at,
+          updated_at: updated.updated_at,
+        };
+      }
+      case 'pincodes': {
+        const existing = await tx.pincodeMaster.findUnique({ where: { pincode_id: id } });
+        if (!existing) throw notFound('PIN code not found.');
+        const stateId = body.state_id ?? existing.state_id;
+        const districtId = body.district_id ?? existing.district_id;
+        const updated = await tx.pincodeMaster.update({
+          where: { pincode_id: id },
+          data: { pincode: body.name, state_id: stateId, district_id: districtId, updated_by: actorUserId },
+          include: { state: { select: { state_name: true } }, district: { select: { district_name: true } } },
+        });
+        return {
+          id: updated.pincode_id,
+          name: updated.pincode,
+          state_id: updated.state_id,
+          state_name: updated.state.state_name,
+          district_id: updated.district_id,
+          district_name: updated.district.district_name,
+          is_active: updated.is_active,
+          created_at: updated.created_at,
+          updated_at: updated.updated_at,
+        };
+      }
       case 'roles': {
         const existing = await tx.roleMaster.findUnique({ where: { role_id: id } });
         if (!existing) throw notFound( 'Role not found.');
@@ -518,6 +832,10 @@ const MASTER_TABLE_MAP: Record<MasterType, { table: string; idCol: string }> = {
   designations: { table: 'designation_master', idCol: 'designation_id' },
   skills: { table: 'skill_master', idCol: 'skill_id' },
   educations: { table: 'education_master', idCol: 'education_id' },
+  genders: { table: 'gender_master', idCol: 'gender_id' },
+  states: { table: 'state_master', idCol: 'state_id' },
+  districts: { table: 'district_master', idCol: 'district_id' },
+  pincodes: { table: 'pincode_master', idCol: 'pincode_id' },
   roles: { table: 'role_master', idCol: 'role_id' },
 };
 
@@ -614,6 +932,70 @@ export async function toggleMasterStatus(
         result = {
           id: u.education_id,
           name: u.education_name,
+          is_active: u.is_active,
+          created_at: u.created_at,
+          updated_at: u.updated_at,
+        };
+        break;
+      }
+      case 'genders': {
+        const u = await tx.genderMaster.update({
+          where: { gender_id: id },
+          data: { is_active: isActive, updated_by: actorUserId },
+        });
+        result = {
+          id: u.gender_id,
+          name: u.gender_name,
+          is_active: u.is_active,
+          created_at: u.created_at,
+          updated_at: u.updated_at,
+        };
+        break;
+      }
+      case 'states': {
+        const u = await tx.stateMaster.update({
+          where: { state_id: id },
+          data: { is_active: isActive, updated_by: actorUserId },
+        });
+        result = {
+          id: u.state_id,
+          name: u.state_name,
+          is_active: u.is_active,
+          created_at: u.created_at,
+          updated_at: u.updated_at,
+        };
+        break;
+      }
+      case 'districts': {
+        const u = await tx.districtMaster.update({
+          where: { district_id: id },
+          data: { is_active: isActive, updated_by: actorUserId },
+          include: { state: { select: { state_name: true } } },
+        });
+        result = {
+          id: u.district_id,
+          name: u.district_name,
+          state_id: u.state_id,
+          state_name: u.state.state_name,
+          is_active: u.is_active,
+          created_at: u.created_at,
+          updated_at: u.updated_at,
+        };
+        break;
+      }
+      case 'pincodes': {
+        const u = await tx.pincodeMaster.update({
+          where: { pincode_id: id },
+          data: { is_active: isActive, updated_by: actorUserId },
+          include: { state: { select: { state_name: true } }, district: { select: { district_name: true } } },
+        });
+        result = {
+          id: u.pincode_id,
+          name: u.pincode,
+          state_id: u.state_id,
+          state_name: u.state.state_name,
+          district_id: u.district_id,
+          district_name: u.district.district_name,
           is_active: u.is_active,
           created_at: u.created_at,
           updated_at: u.updated_at,

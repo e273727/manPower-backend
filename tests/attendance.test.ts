@@ -122,7 +122,6 @@ describe('Phase 2 Step 5 Attendance Workflow & Paid Leave Balance', () => {
   it('enforces DRAFT -> SUBMITTED -> HR_VERIFIED -> EXPORTED, leave adjustment rules, day cap, and remaining paid leave balance', async () => {
     // Employee joined 2026-10-01 -> by Dec 2026 has 3 eligible months * 2 = 6 accrued paid leaves
     const empRes = await apiJson('POST', '/employees', hrCookie, {
-      employee_code: `${TEST_PREFIX}-E1`,
       employee_name: `Attendance Test ${TEST_PREFIX}`,
       employee_email: `${TEST_PREFIX.toLowerCase()}.e1@pmms.local`,
       designation_id: activeDesignationId,
@@ -132,11 +131,13 @@ describe('Phase 2 Step 5 Attendance Workflow & Paid Leave Balance', () => {
     });
     assert.equal(empRes.status, 201, JSON.stringify(empRes.data));
     const empId = empRes.data.employee.employee_id as number;
+    const employeeCode = empRes.data.employee.employee_code as string;
     createdEmployeeIds.push(empId);
 
+    const project1Name = `Attendance Project ${TEST_PREFIX}`;
     const projRes = await apiJson('POST', '/projects', hrCookie, {
       project_code: `${TEST_PREFIX}-P1`,
-      project_name: `Attendance Project ${TEST_PREFIX}`,
+      project_name: project1Name,
       project_starting_date: '2026-10-01',
       project_ending_date: '2026-12-31',
       activity_status: 'ACTIVE',
@@ -291,7 +292,7 @@ describe('Phase 2 Step 5 Attendance Workflow & Paid Leave Balance', () => {
     assert.equal(ws.getRow(4).getCell(5).value, 'Days Present');
     assert.equal(ws.getRow(4).getCell(6).value, 'Days Absent');
     const dataRow = ws.getRow(5);
-    assert.equal(dataRow.getCell(1).value, `${TEST_PREFIX}-E1`);
+    assert.equal(dataRow.getCell(1).value, employeeCode);
     assert.equal(dataRow.getCell(4).value, 31);
     assert.equal(dataRow.getCell(5).value, 23);
     assert.equal(dataRow.getCell(6).value, 1.5);
@@ -308,13 +309,14 @@ describe('Phase 2 Step 5 Attendance Workflow & Paid Leave Balance', () => {
     assert.ok(csvRes.headers.get('content-type')?.includes('text/csv'));
     const csvText = await csvRes.text();
     assert.ok(csvText.includes('Total Days,Employee Code,Employee Name,Project Role,Days Present,Days Absent'));
-    assert.ok(csvText.includes(`${TEST_PREFIX}-E1`));
+    assert.ok(csvText.includes(employeeCode));
     assert.ok(csvText.includes(',23,1.5'));
 
     // Consolidated monthly export across multiple projects + multi-project rollup flag
+    const project2Name = `Second Attendance Project ${TEST_PREFIX}`;
     const proj2Res = await apiJson('POST', '/projects', hrCookie, {
       project_code: `${TEST_PREFIX}-P2`,
-      project_name: `Second Attendance Project ${TEST_PREFIX}`,
+      project_name: project2Name,
       project_starting_date: '2026-10-01',
       project_ending_date: '2026-12-31',
       activity_status: 'ACTIVE',
@@ -366,16 +368,16 @@ describe('Phase 2 Step 5 Attendance Workflow & Paid Leave Balance', () => {
     const coverageWs = verifiedWb.getWorksheet('Project Coverage');
     assert.ok(verifiedEntriesWs && coverageWs);
 
-    const verifiedCodes: string[] = [];
+    const verifiedProjectNames: string[] = [];
     verifiedEntriesWs.eachRow((row, rowNum) => {
-      if (rowNum >= 5) verifiedCodes.push(String(row.getCell(1).value));
+      if (rowNum >= 5) verifiedProjectNames.push(String(row.getCell(2).value));
     });
-    assert.ok(verifiedCodes.includes(`${TEST_PREFIX}-P1`));
-    assert.ok(!verifiedCodes.includes(`${TEST_PREFIX}-P2`));
+    assert.ok(verifiedProjectNames.includes(project1Name));
+    assert.ok(!verifiedProjectNames.includes(project2Name));
 
     let p2CoverageStatus = '';
     coverageWs.eachRow((row, rowNum) => {
-      if (rowNum >= 5 && row.getCell(1).value === `${TEST_PREFIX}-P2`) {
+      if (rowNum >= 5 && row.getCell(2).value === project2Name) {
         p2CoverageStatus = String(row.getCell(6).value);
       }
     });
@@ -393,16 +395,16 @@ describe('Phase 2 Step 5 Attendance Workflow & Paid Leave Balance', () => {
     const rollupWs = allWb.getWorksheet('Employee Rollup');
     assert.ok(allEntriesWs && rollupWs);
 
-    const allCodes: string[] = [];
+    const allProjectNames: string[] = [];
     allEntriesWs.eachRow((row, rowNum) => {
-      if (rowNum >= 5) allCodes.push(String(row.getCell(1).value));
+      if (rowNum >= 5) allProjectNames.push(String(row.getCell(2).value));
     });
-    assert.ok(allCodes.includes(`${TEST_PREFIX}-P1`));
-    assert.ok(allCodes.includes(`${TEST_PREFIX}-P2`));
+    assert.ok(allProjectNames.includes(project1Name));
+    assert.ok(allProjectNames.includes(project2Name));
 
     let empRollupFlag = '';
     rollupWs.eachRow((row, rowNum) => {
-      if (rowNum >= 5 && row.getCell(1).value === `${TEST_PREFIX}-E1`) {
+      if (rowNum >= 5 && row.getCell(1).value === employeeCode) {
         empRollupFlag = String(row.getCell(8).value);
       }
     });
@@ -416,7 +418,7 @@ describe('Phase 2 Step 5 Attendance Workflow & Paid Leave Balance', () => {
     assert.equal(bulkCsvRes.status, 200);
     assert.ok(bulkCsvRes.headers.get('content-type')?.includes('text/csv'));
     const bulkCsvText = await bulkCsvRes.text();
-    assert.ok(bulkCsvText.includes(`${TEST_PREFIX}-P1`));
-    assert.ok(bulkCsvText.includes(`${TEST_PREFIX}-P2`));
+    assert.ok(bulkCsvText.includes(project1Name));
+    assert.ok(bulkCsvText.includes(project2Name));
   });
 });

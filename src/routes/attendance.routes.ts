@@ -5,6 +5,7 @@ import { authorize } from '../middleware/authorize';
 import { validateBody, validateQuery } from '../middleware/validate';
 import {
   createAttendanceSubmissionHandler,
+  deleteDraftAttendanceSubmissionHandler,
   exportAttendanceSubmissionHandler,
   exportConsolidatedAttendanceHandler,
   getAttendanceSubmissionHandler,
@@ -49,6 +50,11 @@ router.get(
   '/submissions/:id',
   authorize(ROLES.SUPER_ADMIN, ROLES.HR_MANAGER, ROLES.PROJECT_MANAGER),
   getAttendanceSubmissionHandler,
+);
+router.delete(
+  '/submissions/:id',
+  authorize(ROLES.PROJECT_MANAGER),
+  deleteDraftAttendanceSubmissionHandler,
 );
 router.post(
   '/submissions/:id/sync',

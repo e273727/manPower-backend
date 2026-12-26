@@ -1,12 +1,14 @@
 import { NextFunction, Request, Response } from 'express';
 import { badRequest } from '../../errors/httpErrors';
 import {
+  CreateProjectInchargeUserInput,
   CreateUserInput,
   ListUsersQuery,
   UpdateUserRoleInput,
   UpdateUserStatusInput,
 } from './users.schema';
 import {
+  createProjectInchargeUser,
   createUser,
   listUnlinkedEmployees,
   listUsers,
@@ -35,6 +37,23 @@ export async function listUnlinkedEmployeesHandler(_req: Request, res: Response,
 export async function createUserHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const user = await createUser(req.body as CreateUserInput, req.user!.user_id, req.clientIp);
+    res.status(201).json({ user });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createProjectInchargeUserHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const user = await createProjectInchargeUser(
+      req.body as CreateProjectInchargeUserInput,
+      req.user!.user_id,
+      req.clientIp,
+    );
     res.status(201).json({ user });
   } catch (err) {
     next(err);

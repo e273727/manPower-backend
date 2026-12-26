@@ -38,7 +38,11 @@ router.get(
   listEmployeeOptionsHandler,
 );
 router.get('/', authorize(ROLES.HR_MANAGER), validateQuery(listEmployeesQuerySchema), listEmployeesHandler);
-router.get('/:id', authorize(ROLES.HR_MANAGER), getEmployeeHandler);
+router.get(
+  '/:id',
+  authorize(ROLES.HR_MANAGER, ROLES.SUPER_ADMIN, ROLES.PROJECT_MANAGER),
+  getEmployeeHandler,
+);
 router.post('/', authorize(ROLES.HR_MANAGER), validateBody(createEmployeeSchema), createEmployeeHandler);
 router.put('/:id', authorize(ROLES.HR_MANAGER), validateBody(updateEmployeeSchema), updateEmployeeHandler);
 router.patch(

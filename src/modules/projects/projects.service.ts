@@ -52,7 +52,7 @@ async function assertEligibleProjectIncharge(managerId: number): Promise<void> {
     manager.employee_activity_status !== 'ACTIVE' ||
     (!hasAllowedDesignation && !hasPmRole)
   ) {
-    throw badRequest('Selected Project Incharge must be an active Project Manager / Project Incharge.');
+    throw badRequest('Selected Project Incharge must be an active Project Incharge.');
   }
 }
 
@@ -89,7 +89,7 @@ async function generateNextProjectCode(
 export async function listProjects(query: ListProjectsQuery, user: AuthUser) {
   const where: Prisma.ProjectMasterWhereInput = {};
 
-  if (user.role_name === 'Project Manager') {
+  if (user.role_name === ROLES.PROJECT_MANAGER) {
     where.project_manager_id = user.employee_id;
   }
 
@@ -107,16 +107,7 @@ export async function listProjects(query: ListProjectsQuery, user: AuthUser) {
   }
 
   const skip = (query.page - 1) * query.pageSize;
-  const [items, total] = await Promise.all([
-    prisma.projectMaster.findMany({
-      where,
-      include: projectInclude,
-      orderBy: { project_id: 'desc' },
-      skip,
-      take: query.pageSize,
-    }),
-    prisma.projectMaster.count({ where }),
-  ]);
+  const [items, total] = await projectsRepository.findMany(where, skip, query.pageSize);
 
   return {
     items: items.map((item) => stripProjectCodeForRole(item, user.role_name)),
@@ -134,7 +125,7 @@ export async function getProjectById(projectId: number, user: AuthUser) {
   if (!project) {
     throw notFound( 'Project not found.');
   }
-  if (user.role_name === 'Project Manager' && project.project_manager_id !== user.employee_id) {
+  if (user.role_name === ROLES.PROJECT_MANAGER && project.project_manager_id !== user.employee_id) {
     throw forbidden( 'You can only view projects assigned to you.');
   }
   return stripProjectCodeForRole(project, user.role_name);

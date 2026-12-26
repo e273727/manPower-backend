@@ -26,6 +26,20 @@ export const createUserSchema = z.object({
     .max(128, 'Password cannot exceed 128 characters.'),
 });
 
+export const createProjectInchargeUserSchema = z.object({
+  employee_id: z.coerce.number().int().positive(),
+  username: z
+    .string()
+    .trim()
+    .min(3, 'Username must be at least 3 characters.')
+    .max(50, 'Username cannot exceed 50 characters.')
+    .regex(/^[a-zA-Z0-9._-]+$/, 'Username may only contain letters, numbers, dots, underscores, and hyphens.'),
+  password: z
+    .string()
+    .min(8, 'Temporary password must be at least 8 characters.')
+    .max(128, 'Password cannot exceed 128 characters.'),
+});
+
 export const updateUserRoleSchema = z.object({
   role_id: z.coerce.number().int().positive(),
 });
@@ -36,5 +50,6 @@ export const updateUserStatusSchema = z.object({
 
 export type ListUsersQuery = z.infer<typeof listUsersQuerySchema>;
 export type CreateUserInput = z.infer<typeof createUserSchema>;
+export type CreateProjectInchargeUserInput = z.infer<typeof createProjectInchargeUserSchema>;
 export type UpdateUserRoleInput = z.infer<typeof updateUserRoleSchema>;
 export type UpdateUserStatusInput = z.infer<typeof updateUserStatusSchema>;

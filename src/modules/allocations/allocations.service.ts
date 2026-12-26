@@ -274,6 +274,7 @@ export async function createAllocation(
         allocation_status: 'ALLOCATED',
         allocation_start_date: toDateOnly(input.allocation_start_date),
         allocation_end_date: input.allocation_end_date ? toDateOnly(input.allocation_end_date) : null,
+        remarks: input.remarks?.trim() || null,
         allocated_by: user.user_id,
         is_active: true,
         created_by: user.user_id,
@@ -352,6 +353,7 @@ export async function updateAllocation(
       data: {
         ...(input.project_role !== undefined ? { project_role: input.project_role } : {}),
         ...(input.remuneration !== undefined ? { remuneration: input.remuneration } : {}),
+        ...(input.remarks !== undefined ? { remarks: input.remarks?.trim() || null } : {}),
         allocation_start_date: toDateOnly(nextStartStr),
         allocation_end_date: nextEndStr ? toDateOnly(nextEndStr) : null,
         updated_by: user.user_id,

@@ -55,7 +55,7 @@ export async function listEmployeeOptionsHandler(req: Request, res: Response, ne
 export async function getEmployeeHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const id = parseId(req.params.id, 'employee ID');
-    const employee = await getEmployeeById(id, req.user!.role_name);
+    const employee = await getEmployeeById(id, req.user!.role_name, req.user!.employee_id);
     res.json({ employee });
   } catch (err) {
     next(err);

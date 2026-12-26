@@ -28,17 +28,39 @@ export const projectInclude = {
 } satisfies Prisma.ProjectMasterInclude;
 
 export const projectsRepository = {
-  findMany(where: Prisma.ProjectMasterWhereInput, skip: number, take: number) {
-    return Promise.all([
+  async findMany(where: Prisma.ProjectMasterWhereInput, skip: number, take: number) {
+    const [rows, total] = await Promise.all([
       prisma.projectMaster.findMany({
         where,
-        include: projectInclude,
+        include: {
+          ...projectInclude,
+          allocations: {
+            where: {
+              is_active: true,
+              allocation_status: 'ALLOCATED',
+              employee: {
+                is_active: true,
+                employee_activity_status: 'ACTIVE',
+              },
+            },
+            select: {
+              employee_id: true,
+            },
+          },
+        },
         orderBy: { project_id: 'desc' },
         skip,
         take,
       }),
       prisma.projectMaster.count({ where }),
     ]);
+
+    const items = rows.map(({ allocations, ...proj }) => ({
+      ...proj,
+      active_employees_count: new Set(allocations.map((a) => a.employee_id)).size,
+    }));
+
+    return [items, total] as const;
   },
 
   findById(projectId: number) {

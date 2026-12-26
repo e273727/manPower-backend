@@ -9,6 +9,7 @@ import {
 } from './attendance.schema';
 import {
   createAttendanceSubmission,
+  deleteDraftAttendanceSubmission,
   exportAttendanceSubmission,
   exportConsolidatedAttendance,
   getAttendanceSubmissionById,
@@ -104,6 +105,23 @@ export async function updateAttendanceEntriesHandler(
       req.clientIp,
     );
     res.json({ submission });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteDraftAttendanceSubmissionHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const result = await deleteDraftAttendanceSubmission(
+      parseId(req.params.id),
+      req.user!,
+      req.clientIp,
+    );
+    res.json(result);
   } catch (err) {
     next(err);
   }

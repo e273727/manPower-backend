@@ -12,7 +12,7 @@ async function main() {
   const adminPassword = process.env.SEED_ADMIN_PASSWORD || 'ChangeMe@123';
 
   // 1. Three fixed roles
-  const roleNames = ['Super Admin', 'HR Manager', 'Project Manager'] as const;
+  const roleNames = ['Super Admin', 'HR Manager', 'Project Incharge'] as const;
   const rolesByName: Record<string, number> = {};
 
   for (const name of roleNames) {
@@ -74,14 +74,76 @@ async function main() {
     }
   }
 
-  // 4. Sample designations
+  // 4. Clean standardized designations (core system roles + SRHU workbook)
   const designationNames = [
     'System Administrator',
     'HR Manager',
-    'Project Manager',
-    'Senior Software Engineer',
-    'Field Civil Engineer',
-    'GIS Data Analyst',
+    'Project Incharge',
+    'Advisor',
+    'Alumni Relationship Coordinator',
+    'Assistant Program Manager',
+    'Associate AI Engineer',
+    'Associate Application Developer',
+    'Clinical Research Coordinator',
+    'Consultant',
+    'Coordinator',
+    'Counsellor',
+    'Data Entry Operator',
+    'Digital Marketing Engineer',
+    'DRTB Counsellor',
+    'Executive',
+    'Field Investigator',
+    'Field Worker',
+    'Field Worker / Scientific Administrative Assistant',
+    'Jr. Assistant Researcher',
+    'Jr. Research Fellow',
+    'Jr. Technician',
+    'Junior Engineer (Civil) Apprentice',
+    'Lab Assistant',
+    'Lab Technician',
+    'Lab Technician - SRL',
+    'Medical Social Worker',
+    'Medical Social Worker - JRF',
+    'Multi Tasking Staff (Office Support)',
+    'Office Assistant',
+    'Pharmacist',
+    'Program Assistant (PA) - I',
+    'Program Manager',
+    'Program Professional (PP) - I',
+    'Project Assistant',
+    'Project Assistant (Technical)',
+    'Project Assistant Statistics',
+    'Project Associate - I',
+    'Project Coordinator',
+    'Project Research Scientist (Non-Medical)',
+    'Project Research Scientist - B',
+    'Project Research Scientist - II (Non-Medical)',
+    'Project Scientist - I',
+    'Project Scientist - I (Medical)',
+    'Project Staff Nurse',
+    'Project Staff Nurse III (Clinical)',
+    'Project Technical - III (Non-Clinical)',
+    'Project Technical Support',
+    'Project Technical Support (Office Support)',
+    'Project Technical Support - I',
+    'Project Technical Support - III',
+    'Project Technical Support - III (Central Care Coordinator)',
+    'Research Assistant',
+    'Research Associate and Stroke Counsellor',
+    'Statistical Assistant',
+    'Study Coordinator',
+    'Supervisor',
+    'Tailor',
+    'TBHV',
+    'Teacher',
+    'Technical Officer - SRL',
+    'Telecaller',
+    'Trainee',
+    'Trainee - CSE Lab',
+    'Trainer',
+    'Trainer, Electrician cum Plumber',
+    'Visiting Faculty',
+    'Volunteer',
   ];
   const designationsByName: Record<string, number> = {};
 
@@ -116,6 +178,56 @@ async function main() {
     if (!existing) {
       await prisma.skillMaster.create({
         data: { skill_name: name, is_active: true },
+      });
+    }
+  }
+
+  // 6. Standard education qualifications
+  const educationNames = [
+    '10th',
+    '12th / Higher Secondary',
+    'ITI / Vocational',
+    'Diploma',
+    'B.A.',
+    'B.Sc.',
+    'B.Com.',
+    'BBA',
+    'B.Tech / B.E.',
+    'MBBS',
+    'B.Sc. Nursing',
+    'GNM / ANM',
+    'M.A.',
+    'M.Sc.',
+    'M.Com.',
+    'MBA',
+    'M.Tech',
+    'MD / MS',
+    'Ph.D.',
+    'Post-Doctoral',
+    'Other',
+  ];
+
+  for (const name of educationNames) {
+    const existing = await prisma.educationMaster.findFirst({
+      where: { education_name: { equals: name, mode: 'insensitive' } },
+    });
+    if (!existing) {
+      await prisma.educationMaster.create({
+        data: { education_name: name, is_active: true },
+      });
+    }
+  }
+
+  // 7. Standard gender options
+  const genderNames = ['Male', 'Female', 'Other', 'Prefer not to say'];
+
+  for (const name of genderNames) {
+    const existing = await prisma.genderMaster.findFirst({
+      where: { gender_name: { equals: name, mode: 'insensitive' } },
+    });
+    if (!existing) {
+      await prisma.genderMaster.create({
+        data: { gender_name: name, is_active: true },
       });
     }
   }

@@ -1,7 +1,7 @@
 export const ROLES = {
   SUPER_ADMIN: 'Super Admin',
   HR_MANAGER: 'HR Manager',
-  PROJECT_MANAGER: 'Project Manager',
+  PROJECT_MANAGER: 'Project Incharge',
 } as const;
 
 export const ALLOWED_ROLES = [
@@ -10,7 +10,7 @@ export const ALLOWED_ROLES = [
   ROLES.PROJECT_MANAGER,
 ] as const;
 
-export const PROJECT_INCHARGE_DESIGNATION_NAMES = ['Project Manager', 'Project Incharge'] as const;
+export const PROJECT_INCHARGE_DESIGNATION_NAMES = ['Project Incharge'] as const;
 
 export const EMPLOYEE_ACTIVITY_STATUSES = ['ACTIVE', 'RESIGNED', 'TERMINATED'] as const;
 

@@ -12,4 +12,13 @@ export const loginSchema = z
     path: ['identifier'],
   });
 
+export const changePasswordSchema = z.object({
+  current_password: z.string().min(1, 'Current password is required.').max(128),
+  new_password: z
+    .string()
+    .min(8, 'New password must be at least 8 characters.')
+    .max(128, 'New password cannot exceed 128 characters.'),
+});
+
 export type LoginInput = z.infer<typeof loginSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;

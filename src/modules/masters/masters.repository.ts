@@ -22,6 +22,9 @@ export const mastersRepository = {
   findManyEducations(where: Prisma.EducationMasterWhereInput) {
     return prisma.educationMaster.findMany({ where, orderBy: { education_name: 'asc' } });
   },
+  findManyGenders(where: Prisma.GenderMasterWhereInput) {
+    return prisma.genderMaster.findMany({ where, orderBy: { gender_name: 'asc' } });
+  },
   findManyRoles(where: Prisma.RoleMasterWhereInput) {
     return prisma.roleMaster.findMany({ where, orderBy: { role_id: 'asc' } });
   },
@@ -37,6 +40,14 @@ export const mastersRepository = {
         return tx.skillMaster.findUnique({ where: { skill_id: id } });
       case 'educations':
         return tx.educationMaster.findUnique({ where: { education_id: id } });
+      case 'genders':
+        return tx.genderMaster.findUnique({ where: { gender_id: id } });
+      case 'states':
+        return tx.stateMaster.findUnique({ where: { state_id: id } });
+      case 'districts':
+        return tx.districtMaster.findUnique({ where: { district_id: id } });
+      case 'pincodes':
+        return tx.pincodeMaster.findUnique({ where: { pincode_id: id } });
       case 'roles':
         return tx.roleMaster.findUnique({ where: { role_id: id } });
     }

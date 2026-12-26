@@ -120,7 +120,6 @@ describe('Phase 2 Step 4 Allocations & Skill Filtering', () => {
   it('filters eligible employees by skill, enforces role checks and same-project overlap 409, and supports concurrent project allocations', async () => {
     // 1. Create 2 test employees with different skills
     const empARes = await apiJson('POST', '/employees', hrCookie, {
-      employee_code: `${TEST_PREFIX}-E1`,
       employee_name: `Skill One Dev ${TEST_PREFIX}`,
       employee_email: `${TEST_PREFIX.toLowerCase()}.e1@pmms.local`,
       designation_id: activeDesignationId,
@@ -132,7 +131,6 @@ describe('Phase 2 Step 4 Allocations & Skill Filtering', () => {
     createdEmployeeIds.push(empAId);
 
     const empBRes = await apiJson('POST', '/employees', hrCookie, {
-      employee_code: `${TEST_PREFIX}-E2`,
       employee_name: `Skill Two Dev ${TEST_PREFIX}`,
       employee_email: `${TEST_PREFIX.toLowerCase()}.e2@pmms.local`,
       designation_id: activeDesignationId,
@@ -248,7 +246,8 @@ describe('Phase 2 Step 4 Allocations & Skill Filtering', () => {
     assert.equal(empARow.current_projects.length, 2);
 
     // Verify HR Employees list & detail report empA's active project count (2) and allocations
-    const empListRes = await apiJson('GET', `/employees?search=${TEST_PREFIX}-E1`, hrCookie);
+    const employeeSearch = encodeURIComponent(`Skill One Dev ${TEST_PREFIX}`);
+    const empListRes = await apiJson('GET', `/employees?search=${employeeSearch}`, hrCookie);
     assert.equal(empListRes.status, 200);
     assert.equal(empListRes.data.items[0].active_projects_count, 2);
     assert.equal(empListRes.data.items[0].active_projects.length, 2);
@@ -294,7 +293,6 @@ describe('Phase 2 Step 4 Allocations & Skill Filtering', () => {
       );
 
       const hrCreateEmpSysAdmin = await apiJson('POST', '/employees', hrCookie, {
-        employee_code: `${TEST_PREFIX}-SYS`,
         employee_name: 'Blocked SysAdmin Emp',
         employee_email: `${TEST_PREFIX.toLowerCase()}.sys@pmms.local`,
         designation_id: sysAdminDesig.designation_id,
@@ -325,9 +323,7 @@ describe('Phase 2 Step 4 Allocations & Skill Filtering', () => {
   });
 
   it('creates an employee with skills in one transaction and rolls back when any skill is invalid', async () => {
-    const validCode = `${TEST_PREFIX}-WSK`;
     const withSkillsRes = await apiJson('POST', '/employees', hrCookie, {
-      employee_code: validCode,
       employee_name: `Skilled Employee ${TEST_PREFIX}`,
       employee_email: `${TEST_PREFIX.toLowerCase()}.wsk@pmms.local`,
       designation_id: activeDesignationId,
@@ -347,11 +343,10 @@ describe('Phase 2 Step 4 Allocations & Skill Filtering', () => {
     assert.equal(detailRes.status, 200);
     assert.equal(detailRes.data.employee.skills.length, 2);
 
-    const rollbackCode = `${TEST_PREFIX}-RSK`;
+    const rollbackEmail = `${TEST_PREFIX.toLowerCase()}.rsk@pmms.local`;
     const badSkillRes = await apiJson('POST', '/employees', hrCookie, {
-      employee_code: rollbackCode,
       employee_name: `Rollback Skill Employee ${TEST_PREFIX}`,
-      employee_email: `${TEST_PREFIX.toLowerCase()}.rsk@pmms.local`,
+      employee_email: rollbackEmail,
       designation_id: activeDesignationId,
       unit_id: activeUnitId,
       employee_joining_date: '2024-05-01',
@@ -363,14 +358,84 @@ describe('Phase 2 Step 4 Allocations & Skill Filtering', () => {
     assert.equal(badSkillRes.status, 400);
 
     const leakedEmp = await prisma.employeeMaster.findFirst({
-      where: { employee_code: rollbackCode },
+      where: { employee_email: rollbackEmail },
     });
     assert.equal(leakedEmp, null, 'Employee must be rolled back when a skill is invalid');
   });
 
-  it('requires Project Incharge when creating projects and restricts Project Incharge field to Project Managers only', async () => {
+  it('stores a guardian relationship on employee create and update', async () => {
+    const employeeEmail = `${TEST_PREFIX.toLowerCase()}.guardian@pmms.local`;
+    const created = await apiJson('POST', '/employees', hrCookie, {
+      employee_name: `Guardian Relation Employee ${TEST_PREFIX}`,
+      employee_email: employeeEmail,
+      designation_id: activeDesignationId,
+      unit_id: activeUnitId,
+      employee_joining_date: '2024-05-01',
+      guardian_name: `Guardian ${TEST_PREFIX}`,
+      guardian_relationship: 'Mother',
+    });
+
+    assert.equal(created.status, 201, JSON.stringify(created.data));
+    const employeeId = created.data.employee.employee_id as number;
+    createdEmployeeIds.push(employeeId);
+    assert.equal(created.data.employee.guardian_relationship, 'Mother');
+
+    const updated = await apiJson('PUT', `/employees/${employeeId}`, hrCookie, {
+      employee_name: `Guardian Relation Employee ${TEST_PREFIX}`,
+      employee_email: employeeEmail,
+      designation_id: activeDesignationId,
+      unit_id: activeUnitId,
+      employee_joining_date: '2024-05-01',
+      employee_activity_status: 'ACTIVE',
+      guardian_name: `Guardian ${TEST_PREFIX}`,
+      guardian_relationship: 'Aunt',
+    });
+
+    assert.equal(updated.status, 200, JSON.stringify(updated.data));
+    assert.equal(updated.data.employee.guardian_relationship, 'Aunt');
+
+    const partialGuardianUpdate = await apiJson('PUT', `/employees/${employeeId}`, hrCookie, {
+      employee_name: `Guardian Relation Employee ${TEST_PREFIX}`,
+      employee_email: employeeEmail,
+      designation_id: activeDesignationId,
+      unit_id: activeUnitId,
+      employee_joining_date: '2024-05-01',
+      employee_activity_status: 'ACTIVE',
+      guardian_name: null,
+    });
+    assert.equal(partialGuardianUpdate.status, 400);
+  });
+
+  it('requires a guardian name and relationship together', async () => {
+    const withNameOnly = await apiJson('POST', '/employees', hrCookie, {
+      employee_name: `Guardian Without Relation ${TEST_PREFIX}`,
+      employee_email: `${TEST_PREFIX.toLowerCase()}.guardian-no-relation@pmms.local`,
+      designation_id: activeDesignationId,
+      unit_id: activeUnitId,
+      employee_joining_date: '2024-05-01',
+      guardian_name: `Guardian ${TEST_PREFIX}`,
+    });
+    if (withNameOnly.status === 201) {
+      createdEmployeeIds.push(withNameOnly.data.employee.employee_id as number);
+    }
+    assert.equal(withNameOnly.status, 400);
+
+    const withRelationOnly = await apiJson('POST', '/employees', hrCookie, {
+      employee_name: `Relation Without Guardian ${TEST_PREFIX}`,
+      employee_email: `${TEST_PREFIX.toLowerCase()}.relation-no-guardian@pmms.local`,
+      designation_id: activeDesignationId,
+      unit_id: activeUnitId,
+      employee_joining_date: '2024-05-01',
+      guardian_relationship: 'Father',
+    });
+    if (withRelationOnly.status === 201) {
+      createdEmployeeIds.push(withRelationOnly.data.employee.employee_id as number);
+    }
+    assert.equal(withRelationOnly.status, 400);
+  });
+
+  it('requires Project Incharge when creating projects and restricts Project Incharge field to Project Incharges only', async () => {
     const empRes = await apiJson('POST', '/employees', hrCookie, {
-      employee_code: `${TEST_PREFIX}-NOPM-E`,
       employee_name: `Regular Staff Emp ${TEST_PREFIX}`,
       employee_email: `${TEST_PREFIX.toLowerCase()}.nopm@pmms.local`,
       designation_id: activeDesignationId,
@@ -381,14 +446,13 @@ describe('Phase 2 Step 4 Allocations & Skill Filtering', () => {
     const empId = empRes.data.employee.employee_id as number;
     createdEmployeeIds.push(empId);
 
-    // Create a second employee with the Project Manager designation
+    // Create a second employee with the Project Incharge designation
     const pmDesig = await prisma.designationMaster.findFirst({
-      where: { designation_name: { in: ['Project Manager', 'Project Incharge'] }, is_active: true },
+      where: { designation_name: 'Project Incharge', is_active: true },
     });
-    assert.ok(pmDesig, 'Need active Project Manager designation');
+    assert.ok(pmDesig, 'Need active Project Incharge designation');
 
     const secondPiRes = await apiJson('POST', '/employees', hrCookie, {
-      employee_code: `${TEST_PREFIX}-PI2`,
       employee_name: `Second Project Incharge ${TEST_PREFIX}`,
       employee_email: `${TEST_PREFIX.toLowerCase()}.pi2@pmms.local`,
       designation_id: pmDesig.designation_id,
@@ -399,14 +463,14 @@ describe('Phase 2 Step 4 Allocations & Skill Filtering', () => {
     const secondPiId = secondPiRes.data.employee.employee_id as number;
     createdEmployeeIds.push(secondPiId);
 
-    // GET /employees/options?project_incharge=true only returns Project Managers / Project Incharges
+    // GET /employees/options?project_incharge=true only returns Project Incharges
     const piOptionsRes = await apiJson('GET', '/employees/options?project_incharge=true', hrCookie);
     assert.equal(piOptionsRes.status, 200);
     const piOptionIds = (piOptionsRes.data.items as Array<{ employee_id: number }>).map(
       (i) => i.employee_id,
     );
-    assert.ok(piOptionIds.includes(pmEmployeeId), 'Logged-in Project Manager should be included');
-    assert.ok(piOptionIds.includes(secondPiId), 'Project Manager designation employee should be included');
+    assert.ok(piOptionIds.includes(pmEmployeeId), 'Logged-in Project Incharge should be included');
+    assert.ok(piOptionIds.includes(secondPiId), 'Project Incharge designation employee should be included');
     assert.ok(!piOptionIds.includes(empId), 'Regular staff employee must NOT appear in Project Incharge options');
 
     // Creating a project without a Project Incharge is rejected
@@ -456,7 +520,7 @@ describe('Phase 2 Step 4 Allocations & Skill Filtering', () => {
     assert.equal(allowedAlloc.status, 201, JSON.stringify(allowedAlloc.data));
     createdAllocationIds.push(allowedAlloc.data.allocation.allocation_id);
 
-    // Reassign Project Incharge rejects regular staff and allows another Project Manager
+    // Reassign Project Incharge rejects regular staff and allows another Project Incharge
     const badReassign = await apiJson('PATCH', `/projects/${projId}/manager`, hrCookie, {
       project_manager_id: empId,
     });
@@ -509,7 +573,6 @@ describe('Phase 2 Step 4 Allocations & Skill Filtering', () => {
 
   it('extends employee contract period and records contract extension history', async () => {
     const empRes = await apiJson('POST', '/employees', hrCookie, {
-      employee_code: `${TEST_PREFIX}-CTR`,
       employee_name: `Contract Ext Emp ${TEST_PREFIX}`,
       employee_email: `${TEST_PREFIX.toLowerCase()}.ctr@pmms.local`,
       designation_id: activeDesignationId,

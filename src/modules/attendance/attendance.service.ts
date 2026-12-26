@@ -441,6 +441,54 @@ export async function submitAttendanceSubmission(
   return hydrateSubmission(refreshed!, user.role_name);
 }
 
+export async function deleteDraftAttendanceSubmission(
+  submissionId: number,
+  user: AuthUser,
+  ipAddress?: string,
+) {
+  const existing = await attendanceRepository.findById(submissionId);
+  if (!existing) throw notFound('Attendance submission not found.');
+
+  if (
+    user.role_name !== ROLES.PROJECT_MANAGER ||
+    existing.project.project_manager_id !== user.employee_id
+  ) {
+    throw forbidden('Only the assigned Project Incharge can delete draft attendance.');
+  }
+
+  if (existing.submission_status !== 'DRAFT') {
+    throw badRequest('Only DRAFT attendance submissions can be deleted.');
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await writeAuditLog(tx, {
+      tableName: 'attendance_submission',
+      recordId: submissionId,
+      actionType: 'DELETE',
+      oldValues: {
+        submission_id: existing.submission_id,
+        project_id: existing.project_id,
+        attendance_month: existing.attendance_month.toISOString().slice(0, 10),
+        submission_status: existing.submission_status,
+        entries_count: existing.entries.length,
+      },
+      newValues: null,
+      changedBy: user.user_id,
+      ipAddress,
+    });
+
+    await tx.attendanceEntry.deleteMany({
+      where: { submission_id: submissionId },
+    });
+
+    await tx.attendanceSubmission.delete({
+      where: { submission_id: submissionId },
+    });
+  });
+
+  return { deleted: true, submission_id: submissionId };
+}
+
 export async function verifyAttendanceSubmission(
   submissionId: number,
   user: AuthUser,

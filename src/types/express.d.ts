@@ -1,4 +1,4 @@
-export type RoleName = 'Super Admin' | 'HR Manager' | 'Project Manager';
+export type RoleName = 'Super Admin' | 'HR Manager' | 'Project Incharge';
 
 export interface AuthUser {
   user_id: number;
@@ -8,6 +8,7 @@ export interface AuthUser {
   username: string;
   employee_name: string;
   employee_email: string | null;
+  must_change_password?: boolean;
 }
 
 declare global {

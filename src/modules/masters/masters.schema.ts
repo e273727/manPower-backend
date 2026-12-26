@@ -6,6 +6,10 @@ export const MASTER_TYPES = [
   'designations',
   'skills',
   'educations',
+  'genders',
+  'states',
+  'districts',
+  'pincodes',
   'roles',
 ] as const;
 export type MasterType = (typeof MASTER_TYPES)[number];
@@ -21,6 +25,8 @@ export const listMastersQuerySchema = z.object({
     .transform((v) => v === 'true')
     .optional(),
   department_id: z.coerce.number().int().positive().optional(),
+  state_id: z.coerce.number().int().positive().optional(),
+  district_id: z.coerce.number().int().positive().optional(),
 });
 
 export const createDepartmentSchema = z.object({
@@ -44,8 +50,27 @@ export const createEducationSchema = z.object({
   name: z.string().trim().min(2, 'Education name is required.').max(100),
 });
 
+export const createGenderSchema = z.object({
+  name: z.string().trim().min(2, 'Gender name is required.').max(50),
+});
+
+export const createStateSchema = z.object({
+  name: z.string().trim().min(2, 'State name is required.').max(100),
+});
+
+export const createDistrictSchema = z.object({
+  name: z.string().trim().min(2, 'District name is required.').max(100),
+  state_id: z.coerce.number().int().positive('State is required.'),
+});
+
+export const createPincodeSchema = z.object({
+  name: z.string().trim().regex(/^\d{6}$/, 'PIN code must be exactly 6 digits.'),
+  state_id: z.coerce.number().int().positive('State is required.'),
+  district_id: z.coerce.number().int().positive('District is required.'),
+});
+
 export const createRoleSchema = z.object({
-  name: z.enum(['Super Admin', 'HR Manager', 'Project Manager'], {
+  name: z.enum(['Super Admin', 'HR Manager', 'Project Incharge'], {
     errorMap: () => ({ message: 'Only Super Admin, HR Manager, or Project Incharge roles are permitted.' }),
   }),
 });

@@ -47,6 +47,10 @@ function validateDobAndDates(
     if (contractEnd < joining) {
       throw badRequest('Contract end date cannot be before joining date.');
     }
+    const maxEnd = new Date(Date.UTC(joining.getUTCFullYear() + 1, joining.getUTCMonth(), joining.getUTCDate()));
+    if (contractEnd > maxEnd) {
+      throw badRequest('Employee contract cannot exceed 1 year (12 months).');
+    }
   }
 
   if (status === 'ACTIVE' && exitStr) {
@@ -170,12 +174,39 @@ export async function listEmployeeOptions(callerRole: RoleName, query?: ListEmpl
   });
 }
 
-export async function getEmployeeById(employeeId: number, callerRole: RoleName) {
+export async function getEmployeeById(
+  employeeId: number,
+  callerRole: RoleName,
+  callerEmployeeId?: number,
+) {
   await assertEmployeeNotSuperAdminForHR(employeeId, callerRole);
+
+  if (callerRole === ROLES.PROJECT_MANAGER && callerEmployeeId !== employeeId) {
+    const sharedAllocation = await prisma.projectAllocation.findFirst({
+      where: {
+        employee_id: employeeId,
+        is_active: true,
+        project: {
+          project_manager_id: callerEmployeeId,
+          is_active: true,
+        },
+      },
+      select: { allocation_id: true },
+    });
+    if (!sharedAllocation) {
+      throw forbidden('You can only view employees allocated to your projects.');
+    }
+  }
+
   const employee = await employeesRepository.findDetailById(employeeId);
 
   if (!employee) {
     throw notFound( 'Employee not found.');
+  }
+
+  if (callerRole === ROLES.PROJECT_MANAGER) {
+    const { aadhaar_number: _a, pan_number: _p, ...safeEmployee } = employee;
+    return safeEmployee;
   }
 
   return employee;
@@ -193,6 +224,15 @@ async function resolveEducationFields(
     if (!edu || (!edu.is_active && existingEducationId !== educationId)) {
       throw badRequest('Selected education qualification is invalid or inactive.');
     }
+    const isOther = edu.education_name.trim().toLowerCase() === 'other';
+    const customEdu = legacyHigherEducation?.trim() || null;
+    if (isOther && customEdu) {
+      return {
+        education_id: edu.education_id,
+        education_specialization: cleanSpec,
+        employee_higher_education: cleanSpec ? `${customEdu} (${cleanSpec})` : customEdu,
+      };
+    }
     return {
       education_id: edu.education_id,
       education_specialization: cleanSpec,
@@ -204,6 +244,101 @@ async function resolveEducationFields(
     education_id: null,
     education_specialization: null,
     employee_higher_education: legacyHigherEducation?.trim() || null,
+  };
+}
+
+async function generateNextEmployeeCode(tx: Prisma.TransactionClient): Promise<string> {
+  const rows = await tx.$queryRaw<Array<{ next_val: bigint }>>`
+    SELECT nextval('employee_code_seq') AS next_val
+  `;
+  const seq = Number(rows[0].next_val);
+  return `EMP-${String(seq).padStart(4, '0')}`;
+}
+
+async function resolveGenderId(
+  genderId: number | null | undefined,
+  existingGenderId?: number | null,
+): Promise<number | null> {
+  if (genderId === undefined) return existingGenderId ?? null;
+  if (genderId === null) return null;
+  const g = await prisma.genderMaster.findUnique({ where: { gender_id: genderId } });
+  if (!g || (!g.is_active && g.gender_id !== existingGenderId)) {
+    throw badRequest('Selected gender is invalid or inactive.');
+  }
+  return g.gender_id;
+}
+
+async function resolveAddressFields(
+  addressLine1?: string | null,
+  addressLine2?: string | null,
+  pincodeId?: number | null,
+  districtId?: number | null,
+  stateId?: number | null,
+  fallbackAddress?: string | null,
+) {
+  const line1 = addressLine1?.trim() || null;
+  const line2 = addressLine2?.trim() || null;
+
+  let resolvedPincodeId: number | null = pincodeId ?? null;
+  let resolvedDistrictId: number | null = districtId ?? null;
+  let resolvedStateId: number | null = stateId ?? null;
+  let pincodeText: string | null = null;
+  let districtName: string | null = null;
+  let stateName: string | null = null;
+
+  if (resolvedPincodeId) {
+    const pin = await prisma.pincodeMaster.findUnique({
+      where: { pincode_id: resolvedPincodeId },
+      include: {
+        district: { select: { district_name: true } },
+        state: { select: { state_name: true } },
+      },
+    });
+    if (!pin || !pin.is_active) {
+      throw badRequest('Selected PIN code is invalid or inactive.');
+    }
+    resolvedDistrictId = pin.district_id;
+    resolvedStateId = pin.state_id;
+    pincodeText = pin.pincode;
+    districtName = pin.district.district_name;
+    stateName = pin.state.state_name;
+  } else {
+    if (resolvedDistrictId) {
+      const dist = await prisma.districtMaster.findUnique({
+        where: { district_id: resolvedDistrictId },
+        include: { state: { select: { state_name: true } } },
+      });
+      if (!dist || !dist.is_active) {
+        throw badRequest('Selected district is invalid or inactive.');
+      }
+      if (resolvedStateId && resolvedStateId !== dist.state_id) {
+        throw badRequest('Selected district does not belong to the selected state.');
+      }
+      resolvedStateId = dist.state_id;
+      districtName = dist.district_name;
+      stateName = dist.state.state_name;
+    } else if (resolvedStateId) {
+      const st = await prisma.stateMaster.findUnique({ where: { state_id: resolvedStateId } });
+      if (!st || !st.is_active) {
+        throw badRequest('Selected state is invalid or inactive.');
+      }
+      stateName = st.state_name;
+    }
+  }
+
+  const parts = [line1, line2, districtName, stateName].filter(Boolean) as string[];
+  let composed = parts.join(', ');
+  if (pincodeText) {
+    composed = composed ? `${composed} - ${pincodeText}` : pincodeText;
+  }
+
+  return {
+    address_line_1: line1,
+    address_line_2: line2,
+    pincode_id: resolvedPincodeId,
+    district_id: resolvedDistrictId,
+    state_id: resolvedStateId,
+    employee_address: composed || fallbackAddress?.trim() || null,
   };
 }
 
@@ -221,15 +356,22 @@ export async function createEmployee(
     input.contract_end_date,
   );
 
-  const [dupCode, dupEmail, designation, unit, eduFields] = await Promise.all([
-    prisma.employeeMaster.findFirst({ where: { employee_code: { equals: input.employee_code, mode: 'insensitive' } } }),
+  const [dupEmail, designation, unit, eduFields, resolvedGenderId, addrFields] = await Promise.all([
     prisma.employeeMaster.findFirst({ where: { employee_email: { equals: input.employee_email, mode: 'insensitive' } } }),
     prisma.designationMaster.findUnique({ where: { designation_id: input.designation_id } }),
     prisma.unitMaster.findUnique({ where: { unit_id: input.unit_id } }),
     resolveEducationFields(input.education_id, input.education_specialization, input.employee_higher_education),
+    resolveGenderId(input.gender_id),
+    resolveAddressFields(
+      input.address_line_1,
+      input.address_line_2,
+      input.pincode_id,
+      input.district_id,
+      input.state_id,
+      input.employee_address,
+    ),
   ]);
 
-  if (dupCode) throw conflict( 'Employee code already exists.');
   if (dupEmail) throw conflict( 'Employee email already exists.');
   if (!designation || !designation.is_active) throw badRequest( 'Selected designation is invalid or inactive.');
   if (callerRole !== ROLES.SUPER_ADMIN && isReservedSysAdminDesignation(designation.designation_name)) {
@@ -242,20 +384,38 @@ export async function createEmployee(
       ? 'SRHU'
       : input.job_posting_location?.trim() || null;
 
-  return prisma.$transaction(async (tx) => {
+  const MAX_CODE_RETRIES = 5;
+  for (let attempt = 1; attempt <= MAX_CODE_RETRIES; attempt++) {
+    try {
+      return await prisma.$transaction(async (tx) => {
+        const generatedCode = await generateNextEmployeeCode(tx);
     const created = await tx.employeeMaster.create({
       data: {
-        employee_code: input.employee_code,
+        employee_code: generatedCode,
         employee_name: input.employee_name,
         employee_email: input.employee_email,
         education_id: eduFields.education_id,
         education_specialization: eduFields.education_specialization,
         employee_higher_education: eduFields.employee_higher_education,
+        gender_id: resolvedGenderId,
+        employee_address: addrFields.employee_address,
+        address_line_1: addrFields.address_line_1,
+        address_line_2: addrFields.address_line_2,
+        pincode_id: addrFields.pincode_id,
+        district_id: addrFields.district_id,
+        state_id: addrFields.state_id,
+        guardian_name: input.guardian_name?.trim() || null,
+        guardian_relationship: input.guardian_relationship?.trim() || null,
+        aadhaar_number: input.aadhaar_number || null,
+        pan_number: input.pan_number || null,
         employee_telephone: input.employee_telephone || null,
+        emergency_contact_number: input.emergency_contact_number || null,
         employee_dob: input.employee_dob ? toDateOnly(input.employee_dob) : null,
         job_posting_location: jobPostingLocation,
         designation_id: input.designation_id,
+        designation_responsibility: input.designation_responsibility?.trim() || null,
         unit_id: input.unit_id,
+        employment_type: input.employment_type ?? 'PROJECT_STAFF',
         employee_joining_date: toDateOnly(input.employee_joining_date),
         contract_end_date: input.contract_end_date ? toDateOnly(input.contract_end_date) : null,
         employee_activity_status: 'ACTIVE',
@@ -280,8 +440,11 @@ export async function createEmployee(
         education_id: created.education_id,
         education_specialization: created.education_specialization,
         employee_higher_education: created.employee_higher_education,
+        guardian_name: created.guardian_name,
+        guardian_relationship: created.guardian_relationship,
         job_posting_location: created.job_posting_location,
         designation_id: created.designation_id,
+        designation_responsibility: created.designation_responsibility,
         unit_id: created.unit_id,
         employee_joining_date: created.employee_joining_date,
         contract_end_date: created.contract_end_date,
@@ -325,8 +488,34 @@ export async function createEmployee(
       await upsertEmployeeSkillInTx(tx, created.employee_id, item, actorUserId, ipAddress);
     }
 
+    const extraEdus = (input.additional_qualifications ?? []).filter(
+      (q) => q.education_id || q.custom_name?.trim(),
+    );
+    if (extraEdus.length > 0) {
+      await tx.employeeEducation.createMany({
+        data: extraEdus.map((q) => ({
+          employee_id: created.employee_id,
+          education_id: q.education_id ?? null,
+          specialization: q.specialization?.trim() || null,
+          custom_name: q.custom_name?.trim() || null,
+        })),
+      });
+    }
+
     return created;
-  });
+      });
+    } catch (err) {
+      const isUniqueCodeCollision =
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002' &&
+        JSON.stringify(err.meta ?? {}).includes('employee_code');
+      if (isUniqueCodeCollision && attempt < MAX_CODE_RETRIES) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw conflict('Could not generate a unique employee code. Please try again.');
 }
 
 export async function updateEmployee(
@@ -348,10 +537,7 @@ export async function updateEmployee(
   const existing = await prisma.employeeMaster.findUnique({ where: { employee_id: employeeId } });
   if (!existing) throw notFound('Employee not found.');
 
-  const [dupCode, dupEmail, designation, unit, eduFields] = await Promise.all([
-    prisma.employeeMaster.findFirst({
-      where: { employee_id: { not: employeeId }, employee_code: { equals: input.employee_code, mode: 'insensitive' } },
-    }),
+  const [dupEmail, designation, unit, eduFields, resolvedGenderId, addrFields] = await Promise.all([
     prisma.employeeMaster.findFirst({
       where: { employee_id: { not: employeeId }, employee_email: { equals: input.employee_email, mode: 'insensitive' } },
     }),
@@ -363,9 +549,17 @@ export async function updateEmployee(
       input.employee_higher_education,
       existing.education_id,
     ),
+    resolveGenderId(input.gender_id, existing.gender_id),
+    resolveAddressFields(
+      input.address_line_1 !== undefined ? input.address_line_1 : existing.address_line_1,
+      input.address_line_2 !== undefined ? input.address_line_2 : existing.address_line_2,
+      input.pincode_id !== undefined ? input.pincode_id : existing.pincode_id,
+      input.district_id !== undefined ? input.district_id : existing.district_id,
+      input.state_id !== undefined ? input.state_id : existing.state_id,
+      input.employee_address !== undefined ? input.employee_address : existing.employee_address,
+    ),
   ]);
 
-  if (dupCode) throw conflict( 'Employee code already exists.');
   if (dupEmail) throw conflict( 'Employee email already exists.');
   if (!designation || !designation.is_active) throw badRequest( 'Selected designation is invalid or inactive.');
   if (callerRole !== ROLES.SUPER_ADMIN && isReservedSysAdminDesignation(designation.designation_name)) {
@@ -383,20 +577,49 @@ export async function updateEmployee(
     const updated = await tx.employeeMaster.update({
       where: { employee_id: employeeId },
       data: {
-        employee_code: input.employee_code,
+        employee_code: existing.employee_code,
         employee_name: input.employee_name,
         employee_email: input.employee_email,
         education_id: eduFields.education_id,
         education_specialization: eduFields.education_specialization,
         employee_higher_education: eduFields.employee_higher_education,
+        gender_id: resolvedGenderId,
+        employee_address: addrFields.employee_address,
+        address_line_1: addrFields.address_line_1,
+        address_line_2: addrFields.address_line_2,
+        pincode_id: addrFields.pincode_id,
+        district_id: addrFields.district_id,
+        state_id: addrFields.state_id,
+        guardian_name: input.guardian_name !== undefined ? input.guardian_name?.trim() || null : existing.guardian_name,
+        guardian_relationship:
+          input.guardian_relationship !== undefined
+            ? input.guardian_relationship?.trim() || null
+            : existing.guardian_relationship,
+        aadhaar_number:
+          input.aadhaar_number !== undefined
+            ? input.aadhaar_number || null
+            : existing.aadhaar_number,
+        pan_number:
+          input.pan_number !== undefined
+            ? input.pan_number || null
+            : existing.pan_number,
         employee_telephone: input.employee_telephone || null,
+        emergency_contact_number:
+          input.emergency_contact_number !== undefined
+            ? input.emergency_contact_number || null
+            : existing.emergency_contact_number,
         employee_dob: input.employee_dob ? toDateOnly(input.employee_dob) : null,
         job_posting_location:
           input.job_posting_location !== undefined
             ? input.job_posting_location?.trim() || null
             : existing.job_posting_location,
         designation_id: input.designation_id,
+        designation_responsibility:
+          input.designation_responsibility !== undefined
+            ? input.designation_responsibility?.trim() || null
+            : existing.designation_responsibility,
         unit_id: input.unit_id,
+        employment_type: input.employment_type ?? existing.employment_type,
         employee_joining_date: toDateOnly(input.employee_joining_date),
         contract_end_date: input.contract_end_date ? toDateOnly(input.contract_end_date) : null,
         employee_activity_status: input.employee_activity_status,
@@ -418,8 +641,11 @@ export async function updateEmployee(
         education_id: existing.education_id,
         education_specialization: existing.education_specialization,
         employee_higher_education: existing.employee_higher_education,
+        guardian_name: existing.guardian_name,
+        guardian_relationship: existing.guardian_relationship,
         job_posting_location: existing.job_posting_location,
         designation_id: existing.designation_id,
+        designation_responsibility: existing.designation_responsibility,
         unit_id: existing.unit_id,
         employee_activity_status: existing.employee_activity_status,
         contract_end_date: existing.contract_end_date,
@@ -433,8 +659,11 @@ export async function updateEmployee(
         education_id: updated.education_id,
         education_specialization: updated.education_specialization,
         employee_higher_education: updated.employee_higher_education,
+        guardian_name: updated.guardian_name,
+        guardian_relationship: updated.guardian_relationship,
         job_posting_location: updated.job_posting_location,
         designation_id: updated.designation_id,
+        designation_responsibility: updated.designation_responsibility,
         unit_id: updated.unit_id,
         employee_activity_status: updated.employee_activity_status,
         contract_end_date: updated.contract_end_date,
@@ -444,6 +673,23 @@ export async function updateEmployee(
       changedBy: actorUserId,
       ipAddress,
     });
+
+    if (input.additional_qualifications !== undefined) {
+      await tx.employeeEducation.deleteMany({ where: { employee_id: employeeId } });
+      const extraEdus = input.additional_qualifications.filter(
+        (q) => q.education_id || q.custom_name?.trim(),
+      );
+      if (extraEdus.length > 0) {
+        await tx.employeeEducation.createMany({
+          data: extraEdus.map((q) => ({
+            employee_id: employeeId,
+            education_id: q.education_id ?? null,
+            specialization: q.specialization?.trim() || null,
+            custom_name: q.custom_name?.trim() || null,
+          })),
+        });
+      }
+    }
 
     if (isExit) {
       const linkedUser = await tx.userManager.findUnique({ where: { employee_id: employeeId } });

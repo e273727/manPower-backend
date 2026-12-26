@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { env } from '../../config/env';
-import { LoginInput } from './auth.schema';
-import { authenticateUser } from './auth.service';
+import { ChangePasswordInput, LoginInput } from './auth.schema';
+import { authenticateUser, changePassword } from './auth.service';
 
 export async function loginHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -33,4 +33,13 @@ export function logoutHandler(_req: Request, res: Response): void {
 
 export function meHandler(req: Request, res: Response): void {
   res.json({ user: req.user });
+}
+
+export async function changePasswordHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    await changePassword(req.user!.user_id, req.body as ChangePasswordInput, req.clientIp);
+    res.json({ message: 'Password updated successfully.' });
+  } catch (err) {
+    next(err);
+  }
 }

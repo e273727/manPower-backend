@@ -4,6 +4,10 @@ import { prisma } from '../../lib/prisma';
 export const employeeInclude = {
   designation: { select: { designation_id: true, designation_name: true } },
   education: { select: { education_id: true, education_name: true } },
+  gender: { select: { gender_id: true, gender_name: true } },
+  state: { select: { state_id: true, state_name: true } },
+  district: { select: { district_id: true, district_name: true } },
+  pincode: { select: { pincode_id: true, pincode: true } },
   unit: {
     select: {
       unit_id: true,
@@ -50,7 +54,7 @@ export const employeesRepository = {
             },
           },
         },
-        orderBy: { employee_id: 'asc' },
+        orderBy: { employee_code: 'asc' },
         skip,
         take,
       }),
@@ -101,6 +105,10 @@ export const employeesRepository = {
         skills: {
           include: { skill: { select: { skill_id: true, skill_name: true, is_active: true } } },
           orderBy: { skill: { skill_name: 'asc' } },
+        },
+        additionalEducations: {
+          include: { education: { select: { education_id: true, education_name: true } } },
+          orderBy: { employee_education_id: 'asc' },
         },
         contractHistory: {
           include: {

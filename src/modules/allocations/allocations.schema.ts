@@ -1,8 +1,5 @@
 import { z } from 'zod';
-
-const dateStringSchema = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format.');
+import { dateStringSchema } from '../../lib/date';
 
 export const ALLOCATION_STATUSES = ['ALLOCATED', 'RELEASED'] as const;
 
@@ -38,6 +35,7 @@ export const createAllocationSchema = z.object({
     .nullable(),
   allocation_start_date: dateStringSchema,
   allocation_end_date: dateStringSchema.optional().nullable(),
+  remarks: z.string().trim().max(500, 'Remarks must be 500 characters or fewer.').optional().nullable(),
 });
 
 export const updateAllocationSchema = z.object({
@@ -49,6 +47,7 @@ export const updateAllocationSchema = z.object({
     .nullable(),
   allocation_start_date: dateStringSchema.optional(),
   allocation_end_date: dateStringSchema.optional().nullable(),
+  remarks: z.string().trim().max(500, 'Remarks must be 500 characters or fewer.').optional().nullable(),
 });
 
 export const releaseAllocationSchema = z.object({

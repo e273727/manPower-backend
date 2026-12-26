@@ -3,16 +3,20 @@ import { badRequest, forbidden } from '../../errors/httpErrors';
 import {
   createDepartmentSchema,
   createDesignationSchema,
+  createDistrictSchema,
   createEducationSchema,
+  createGenderSchema,
+  createPincodeSchema,
   createRoleSchema,
   createSkillSchema,
+  createStateSchema,
   createUnitSchema,
   ListMastersQuery,
   MasterType,
   masterTypeParamSchema,
   toggleMasterStatusSchema,
 } from './masters.schema';
-import { createMaster, listMasters, toggleMasterStatus, updateMaster } from './masters.service';
+import { createMaster, listMasters, lookupPincode, toggleMasterStatus, updateMaster } from './masters.service';
 
 function parseType(req: Request): MasterType {
   const parsed = masterTypeParamSchema.safeParse(req.params);
@@ -34,6 +38,14 @@ function getBodySchema(type: MasterType) {
       return createSkillSchema;
     case 'educations':
       return createEducationSchema;
+    case 'genders':
+      return createGenderSchema;
+    case 'states':
+      return createStateSchema;
+    case 'districts':
+      return createDistrictSchema;
+    case 'pincodes':
+      return createPincodeSchema;
     case 'roles':
       return createRoleSchema;
   }
@@ -46,6 +58,19 @@ function assertWritePermission(req: Request, type: MasterType): void {
   }
   if (role !== 'Super Admin' && role !== 'HR Manager') {
     throw forbidden('You do not have permission to manage masters.');
+  }
+}
+
+export async function lookupPincodeHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const code = String(req.params.code || '').trim();
+    if (!/^\d{6}$/.test(code)) {
+      throw badRequest('PIN code must be exactly 6 digits.');
+    }
+    const result = await lookupPincode(code);
+    res.json({ pincode: result });
+  } catch (err) {
+    next(err);
   }
 }
 

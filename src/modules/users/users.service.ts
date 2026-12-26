@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { ROLES } from '../../config/constants';
 import { badRequest, conflict, notFound } from '../../errors/httpErrors';
 import { writeAuditLog } from '../../lib/audit';
 import { hashPassword } from '../../lib/hash';
@@ -6,6 +7,7 @@ import { normalizePagination } from '../../lib/pagination';
 import { prisma } from '../../lib/prisma';
 import { safeUserSelect, usersRepository } from './users.repository';
 import {
+  CreateProjectInchargeUserInput,
   CreateUserInput,
   ListUsersQuery,
   UpdateUserRoleInput,
@@ -83,6 +85,75 @@ export async function createUser(input: CreateUserInput, actorUserId: number, ip
         employee_id: created.employee_id,
         role_id: created.role_id,
         username: created.username,
+        is_active: created.is_active,
+      },
+      changedBy: actorUserId,
+      ipAddress,
+    });
+
+    return created;
+  });
+}
+
+export async function createProjectInchargeUser(
+  input: CreateProjectInchargeUserInput,
+  actorUserId: number,
+  ipAddress?: string,
+) {
+  const piRole = await prisma.roleMaster.findFirst({
+    where: {
+      role_name: { equals: ROLES.PROJECT_MANAGER, mode: 'insensitive' },
+      is_active: true,
+    },
+  });
+  if (!piRole) {
+    throw badRequest('Project Incharge role is not available.');
+  }
+
+  const [employee, existingUsername, existingForEmp] = await Promise.all([
+    prisma.employeeMaster.findUnique({ where: { employee_id: input.employee_id } }),
+    usersRepository.findByUsernameInsensitive(input.username),
+    usersRepository.findByEmployeeId(input.employee_id),
+  ]);
+
+  if (!employee || !employee.is_active || employee.employee_activity_status !== 'ACTIVE') {
+    throw badRequest('Selected employee must be active.');
+  }
+  if (existingUsername) {
+    throw conflict('Username is already in use.');
+  }
+  if (existingForEmp) {
+    throw conflict('This employee already has a user account.');
+  }
+
+  const passwordHash = await hashPassword(input.password);
+
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.userManager.create({
+      data: {
+        employee_id: input.employee_id,
+        role_id: piRole.role_id,
+        username: input.username,
+        password_hash: passwordHash,
+        must_change_password: true,
+        is_active: true,
+        created_by: actorUserId,
+        updated_by: actorUserId,
+      },
+      select: safeUserSelect,
+    });
+
+    await writeAuditLog(tx, {
+      tableName: 'user_manager',
+      recordId: created.user_id,
+      actionType: 'INSERT',
+      oldValues: null,
+      newValues: {
+        user_id: created.user_id,
+        employee_id: created.employee_id,
+        role_id: created.role_id,
+        username: created.username,
+        must_change_password: true,
         is_active: created.is_active,
       },
       changedBy: actorUserId,

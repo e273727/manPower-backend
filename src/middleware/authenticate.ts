@@ -57,6 +57,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       username: user.username,
       employee_name: user.employee.employee_name,
       employee_email: user.employee.employee_email,
+      must_change_password: user.must_change_password,
     };
 
     const forwarded = req.headers['x-forwarded-for'];
